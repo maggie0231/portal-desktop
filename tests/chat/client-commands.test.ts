@@ -181,7 +181,7 @@ it('keeps discovery separate from execution and trusts the local policy over a c
   expect(prompt).toHaveBeenCalledWith(expect.objectContaining({tool:'portal_work',sceneId:'scene',detail:expect.stringContaining('task.list')}));
 });
 
-it('forwards a trusted full-access decision only to routine Work mutations with execution enabled', async () => {
+it('forwards trusted full access for Work reads and actions while preserving explicit confirmations', async () => {
   const { authorizeCapability } = await import('../../desktop/main/capabilities/policy');
   const approval = new ToolApproval(async () => false);
   const decisions: boolean[] = [];
@@ -199,8 +199,9 @@ it('forwards a trusted full-access decision only to routine Work mutations with 
   const start = { capability: 'work', operation: 'run.start', allowExec: true, supervised: false,
     input: { item_id: 'work_1', executor: 'codex' } };
   await runtime.invoke(start, source);
+  await runtime.invoke({ ...start, operation: 'task.list', input: {} }, source);
   await runtime.invoke({ ...start, supervised: true }, source);
   await runtime.invoke({ ...start, operation: 'task.delete', input: { item_id: 'work_1' } }, source);
   await expect(runtime.invoke({ ...start, allowExec: false }, source)).rejects.toThrow();
-  expect(decisions).toEqual([true, false, false]);
+  expect(decisions).toEqual([true, true, false, false]);
 });

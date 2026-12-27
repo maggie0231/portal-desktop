@@ -238,6 +238,7 @@ export function createComposerDraft(
         uiSnapshot:
           sendOptions.uiSnapshot ??
           state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'],
+        workStart: sendOptions.workStart,
         workDispatch: sendOptions.workDispatch,
         themeDraftPrompt:
           sendOptions.themeDraftPrompt ??

@@ -20,6 +20,8 @@ import { SettingsItem } from '../../shared/components/settings-surface';
 import type { AppModel } from '../models/app';
 import { AccessSettings, stopFeedback } from './access-mode';
 import { DeviceSettings } from './device-permissions';
+import { CloudCalendarPermissions } from './cloud-calendar-permissions';
+import type { ConnectorAccountTarget } from '../../connectors/models/catalog';
 import { operationTitle } from './permissions';
 import styles from './local-permissions.module.scss';
 
@@ -465,7 +467,13 @@ export function FirstAccess({ app }: { app: AppModel }) {
   );
 }
 
-export function LocalPermissions({ app }: { app: AppModel }) {
+export function LocalPermissions({
+  app,
+  onManageCalendar,
+}: {
+  app: AppModel;
+  onManageCalendar: (target: ConnectorAccountTarget) => void;
+}) {
   const settings = app.snapshot?.settings;
   const api = app.api;
   const [data, setData] = useState<LocalFilePermissions>();
@@ -848,6 +856,19 @@ export function LocalPermissions({ app }: { app: AppModel }) {
           </SettingsItem>
         )}
       </section>
+      {api.home?.connectors && app.homeState?.authenticated && !app.homeState.authenticating && (
+        <CloudCalendarPermissions
+          key={JSON.stringify([
+            app.homeState.sessionVersion,
+            app.homeState.accountId,
+            app.homeState.beingProfileId,
+          ])}
+          api={api.home.connectors}
+          app={app}
+          pending={pending}
+          onManage={onManageCalendar}
+        />
+      )}
       {settings?.hasToken && !restarting && api.devicePermissions && api.changeDevicePermission && (
         <DeviceSettings api={api} />
       )}

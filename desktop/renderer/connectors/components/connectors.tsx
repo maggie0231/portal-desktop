@@ -23,6 +23,8 @@ import { publicErrorMessage } from '../../../shared/errors';
 import { ConnectorDetailView, LocalKitView } from './connector-detail';
 import {
   accountInstallation,
+  type ConnectorAccountTarget,
+  hasRemoteRuntime,
   independentAccess,
   usableAccount,
   isLocalKit,
@@ -40,6 +42,7 @@ import { ConnectorCatalog, ConnectorToolbar } from './connector-catalog';
 type ConnectorSettingsProps = {
   model: AppModel;
   initialRuntime?: 'local' | 'cloud';
+  initialAccount?: ConnectorAccountTarget;
   onDetailChange?: (detail: SettingsDetail | null) => void;
 };
 
@@ -65,6 +68,7 @@ export function ConnectorSettings(props: ConnectorSettingsProps) {
 function ConnectorManager({
   model,
   initialRuntime,
+  initialAccount,
   onDetailChange,
   api,
 }: ConnectorSettingsProps & { api: HomeConnectorAPI }) {
@@ -172,7 +176,11 @@ function ConnectorManager({
     if (account && page.current) preferredAccounts.current.set(page.current.release_id, account.id);
   };
 
-  const refreshDetail = async (releaseId: string, preferredAccount?: string) => {
+  const refreshDetail = async (
+    releaseId: string,
+    preferredAccount?: string,
+    expectedInstallation?: string,
+  ) => {
     const request = navigation.current;
     if (page.current && isLocalKit(page.current)) {
       const result = await api.appDetail(releaseId);
@@ -185,6 +193,15 @@ function ConnectorManager({
     }
     const result = await api.detail(releaseId);
     if (request !== navigation.current || page.current?.release_id !== releaseId) return;
+    // A permission link must never silently select another account.
+    if (expectedInstallation) {
+      const matches = result.accounts.filter((account) => account.id === preferredAccount);
+      if (
+        matches.length !== 1 ||
+        accountInstallation(matches[0], installationsRef.current)?.id !== expectedInstallation
+      )
+        throw new Error(t('accountMismatch'));
+    }
     setDetail(result);
     const preferred =
       result.accounts.find((account) => account.id === preferredAccount) ||
@@ -310,9 +327,10 @@ function ConnectorManager({
     try {
       const next = await refreshDetail(
         kit.release_id,
-        preferredAccounts.current.get(kit.release_id),
+        initialAccount?.accountId ?? preferredAccounts.current.get(kit.release_id),
+        initialAccount?.installationId,
       );
-      if (!next || request !== navigation.current) return;
+      if (!next || request !== navigation.current || initialAccount) return;
       const option = next.methods.length === 1 ? next.methods[0] : undefined;
       if (
         next.pairing !== 'weixin_qr' &&
@@ -525,6 +543,26 @@ function ConnectorManager({
     },
   );
 
+  const openPermissionDetail = useEffectEvent((kit: HomeConnectorCatalogItem) => void openKit(kit));
+  const targetKit =
+    initialAccount &&
+    list.catalog.find(
+      (kit) =>
+        kit.release_id === initialAccount.releaseId &&
+        hasRemoteRuntime(kit) &&
+        !isLocalKit(kit) &&
+        installations.some(
+          (item) =>
+            item.id === initialAccount.installationId &&
+            item.root_release_id === kit.release_id &&
+            item.desired_state !== 'removed',
+        ),
+    );
+  useEffect(() => {
+    if (targetKit && !selected && !catalogLoading && catalogEnabled && !catalogError)
+      openPermissionDetail(targetKit);
+  }, [targetKit, selected, catalogLoading, catalogEnabled, catalogError]);
+
   const chatTarget = model.chatConnectorTarget;
   useEffect(() => {
     if (!chatTarget || model.chatConnectorTarget !== chatTarget) return;
@@ -707,6 +745,15 @@ function ConnectorManager({
       (localDetail && localKits.find((item) => item.name === localDetail.install_manifest.name)));
 
   if (!authenticated && initialRuntime === 'local') return <LocalToolGroups town={model.town} />;
+  if (initialAccount && !selected) {
+    if (catalogLoading || (targetKit && catalogEnabled && !catalogError))
+      return <ConnectorLoading label={t('loadingApps')} />;
+    return (
+      <p role="alert" className="form-error">
+        {catalogError || t('accountMismatch')}
+      </p>
+    );
+  }
   if (!authenticated && catalogLoading && !authenticating)
     return <ConnectorLoading label={t('loadingApps')} />;
   if (!authenticated)

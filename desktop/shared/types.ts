@@ -86,6 +86,7 @@ export interface DesktopAPI
     approval?: string,
   ): Promise<import('./security').AccessMode>;
   onAccessModeChanged?(callback: () => void): () => void;
+  prepareWorkStart?(sceneId: string, text: string): Promise<string | undefined>;
   devicePermissions?(): Promise<import('./devices').DevicePermissions>;
   changeDevicePermission?(
     scope: string,

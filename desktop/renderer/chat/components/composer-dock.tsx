@@ -157,6 +157,7 @@ export function ComposerDock({
     const floatingInput = inPopup ? popupComposerArea.current : null;
     void runtime.send(state.draft, null, {
       mode,
+      workStart: state.files.length ? undefined : state.composer.workStart,
       onAdmission: floatingInput
         ? (accepted) => {
             if (

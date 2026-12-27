@@ -210,7 +210,12 @@ export class ChatState extends ChatEnvironment {
   }
   // The selected scene and its stream refer to the same draft, including the
   // one-message UI choice. Switching scenes only changes this reference.
-  composer: { text: string; intelligentUI: boolean; themeDraftPrompt?: string } = {
+  composer: {
+    text: string;
+    intelligentUI: boolean;
+    themeDraftPrompt?: string;
+    workStart?: string;
+  } = {
     text: '',
     intelligentUI: false,
   };
@@ -218,6 +223,7 @@ export class ChatState extends ChatEnvironment {
     return this.composer.text;
   }
   set draft(value: string) {
+    if (value !== this.composer.text) this.composer.workStart = undefined;
     this.composer.text = value;
     if (this.composer.themeDraftPrompt && !value.includes(this.composer.themeDraftPrompt))
       this.composer.themeDraftPrompt = undefined;
@@ -331,6 +337,7 @@ export interface ChatSendOptions {
   uiAction?: import('../../shared/intelligent-ui/surfaces').UIInteraction;
   uiSnapshot?: string;
   permissionPlan?: string;
+  workStart?: string;
   workDispatch?: { itemId: string; id: string };
   themeDraftPrompt?: string;
 }

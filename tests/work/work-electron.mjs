@@ -16,6 +16,7 @@ import { launchDesktop } from '../support/electron-lifecycle.mjs';
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'town-work-ui-')));
 const workCallbackQuestions = process.argv.includes('--work-callback-questions');
 const deviceNotices = process.argv.includes('--device-notices');
+const codexApprovals = process.argv.includes('--work-codex-approvals');
 const sessionRuns = deviceNotices || workCallbackQuestions || process.argv.includes('--session-runs');
 const moveTask = process.argv.includes('--move-workspace');
 const workDefaultDirectory = process.argv.includes('--work-default-directory');
@@ -323,6 +324,18 @@ workTest: try {
       app.api.reviewPermission = async (...args) => { window.reviews.push(args); };
     }
     app.snapshot={settings:{hasToken:true,being:'Willow',endpoint:'fixture-being'},portal:{phase:'connected',logs:[]},kits:[],chatScene:{scene_id:'scene-main',scene_meta:{scene_label:${JSON.stringify(workI18n ? 'Main chat' : '主对话')}}},chatSessions:[{scene_id:'scene-main',scene_meta:{scene_label:${JSON.stringify(workI18n ? 'Main chat' : '主对话')}}}]};
+    if (${codexApprovals}) {
+      app.snapshot.portal.pid = 1;
+      let mode = { scope: app.snapshot.settings.endpoint, being: app.snapshot.settings.being, full: true, revision: 0 };
+      app.api.accessMode = async () => mode;
+      app.api.onAccessModeChanged = listener => {
+        window.setFixtureAccess = full => {
+          mode = { ...mode, full, revision: mode.revision + 1 };
+          listener();
+        };
+        return () => { delete window.setFixtureAccess; };
+      };
+    }
     if (${deviceNotices}) {
       app.snapshot.portal.pid = 1;
       app.api.onDeviceNotice = listener => {
@@ -890,9 +903,9 @@ workTest: try {
     console.log('PASS goal-only planning, cancelled creation, atomic save, links, conflict, pause, reload, templates and no task/chat shortcut');
     break workTest;
   }
-  if (process.argv.includes('--work-codex-approvals')) {
+  if (codexApprovals) {
     const openSettings = () => page.evaluate(() => window.workApp.openWorkAgentSettings());
-    await page.evaluate(() => { window.workApp.snapshot.settings.permissionMode = 'full-access'; });
+    await page.locator('[data-access=restore]').waitFor();
     await openSettings();
     const settings = page.getByRole('tabpanel', { name:'执行器连接', exact:true });
     const connections = settings.getByRole('group', { name:'执行器列表' });
@@ -934,7 +947,8 @@ workTest: try {
     await connections.getByText('每次询问 · 自定义').waitFor();
     await page.getByRole('button',{name:'关闭客户端设置',exact:true}).click();
     await settings.waitFor({state:'hidden'});
-    await page.evaluate(() => { window.workApp.snapshot.settings.permissionMode = 'supervised'; });
+    await page.evaluate(() => window.setFixtureAccess(false));
+    await page.locator('[data-access=restore]').waitFor({ state: 'hidden' });
     await openSettings();
     await connections.getByText('每次询问 · 自定义').waitFor();
     await permission.selectOption('follow');

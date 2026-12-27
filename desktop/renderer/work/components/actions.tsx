@@ -547,6 +547,7 @@ export function useWorkActions(
       return app.draftWorkMessage(
         draft(workDraftLink(item.title, item.id, { kind: 'run', value: requestId })),
         origin,
+        'start',
       );
     }
     return app.draftWorkMessage(

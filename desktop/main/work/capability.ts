@@ -93,7 +93,7 @@ export function workCapability(run: WorkHandler): Capability {
             workInput,
             effect === 'discover' ? undefined : submission,
             waitForApproval,
-            fullAccess && (effect === 'write' || effect === 'execute') && !businessConfirmation,
+            fullAccess && !method?.confirm && effect !== 'destructive',
           ),
       };
     },

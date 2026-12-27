@@ -1,6 +1,6 @@
 import { accountMethod } from '../../shared/home/onboarding';
 import { deviceMessageHeader } from '../../shared/devices';
-import { permissionPlanHeader } from '../../shared/security';
+import { permissionPlanHeader, workStartHeader } from '../../shared/security';
 import { deliveryScopeHeader } from '../../shared/chat/history';
 import { t } from '../locales/app';
 import { localeTag } from '../../shared/i18n';
@@ -159,7 +159,12 @@ export function createLocalRequestHandler(
             'Access-Control-Allow-Methods': methods.join(', '),
             'Access-Control-Allow-Headers':
               'Content-Type, X-Portal-Being-Endpoint, X-Portal-Scene-Id, X-Home-Session, X-Portal-Generation-Being, X-Portal-Attachment-Source, Idempotency-Key, Range, ' +
-              [deliveryScopeHeader, permissionPlanHeader, deviceMessageHeader].join(', '),
+              [
+                deliveryScopeHeader,
+                permissionPlanHeader,
+                workStartHeader,
+                deviceMessageHeader,
+              ].join(', '),
           },
         });
       if (!methods.includes(request.method)) return new Response(null, { status: 405, headers });

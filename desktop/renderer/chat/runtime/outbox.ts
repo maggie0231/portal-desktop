@@ -203,10 +203,10 @@ export function createSceneOutbox(
           return false;
         }
         // Removing /feed must also remove the reply schema when the queue drains or reloads.
-        const sendOptions =
-          entry.sendOptions?.feedbackDraftId && feedbackCommandDraft(text) === undefined
-            ? { ...entry.sendOptions, feedbackDraftId: undefined }
-            : entry.sendOptions;
+        const sendOptions = { ...entry.sendOptions };
+        if (sendOptions.feedbackDraftId && feedbackCommandDraft(text) === undefined)
+          delete sendOptions.feedbackDraftId;
+        if (text !== entry.text) delete sendOptions.workStart;
         await queueStore.write({ ...saved, text, sendOptions, editText: undefined });
         if (disposed || queued.cancelled) return false;
         entry.message.queuedDraft = saved.editText = undefined;
@@ -324,6 +324,7 @@ export function createSceneOutbox(
           !queued.persisted ||
           queuePlan().held.has(target) ||
           saved.phase !== 'queued' ||
+          saved.sendOptions?.workStart ||
           saved.attachment
         )
           return;
@@ -619,7 +620,9 @@ export function createSceneOutbox(
         const active = observation?.active;
         if (
           !observation ||
-          (active && !active.finished && (!active.origin || active.origin === 'human')) ||
+          (active &&
+            !active.finished &&
+            (next.saved.sendOptions?.workStart || !active.origin || active.origin === 'human')) ||
           disposed ||
           next.cancelled ||
           [...sessions.values()].some(busy)
@@ -749,7 +752,11 @@ export function createSceneOutbox(
         next.saved.createdAt = Date.now();
         await queueStore.write({ ...next.saved, phase: 'sending' });
         next.saved.phase = 'sending';
-        if (disposed || [...sessions.values()].some(busy)) {
+        if (
+          disposed ||
+          [...sessions.values()].some(busy) ||
+          (next.saved.sendOptions?.workStart && state.sbsStreamingOrigin)
+        ) {
           // Storage yields to other submissions. Recheck ownership before send
           // and restore the retryable row if another turn or disposal won.
           next.saved.phase = 'queued';
@@ -1026,6 +1033,9 @@ export function createSceneOutbox(
         return;
       }
       if (
+        // A splice can return 202 and leave only the previous submission alive.
+        // Start needs its own stream, even when the user requests interruption.
+        sendOptions.workStart ||
         sendOptions.workDispatch ||
         hasAttachments ||
         othersBusy ||
@@ -1138,6 +1148,7 @@ export function createSceneOutbox(
           saved.phase === 'queued' &&
           saved.editText === undefined &&
           !held.has(queued.session) &&
+          !saved.sendOptions?.workStart &&
           !saved.attachment;
       }
 

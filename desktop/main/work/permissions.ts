@@ -86,11 +86,12 @@ export function bindWorkRuns(
   scene: string,
   message: string,
   checkFile: PlanScope['checkFile'],
-  source?: { connection: object; continuation?: string },
+  source?: { connection: object; continuation?: string; clickedStart?: boolean },
 ) {
   const requests = new Map<string, string>();
   const scopes = new Set<string>();
   const splits = submittedWorkSplits(message);
+  let runLinks = 0;
   let continuing = false;
   let label: string | undefined;
   for (const block of marked.lexer(message.split(/\n\n\[客户端/)[0])) {
@@ -98,7 +99,10 @@ export function bindWorkRuns(
     void marked.walkTokens(block.tokens, (token) => {
       if (token.type !== 'link' || !token.text.startsWith('@')) return;
       const ref = workDraftReference(token.href);
-      if (ref?.kind === 'run') requests.set(ref.id, ref.value);
+      if (ref?.kind === 'run') {
+        runLinks++;
+        requests.set(ref.id, ref.value);
+      }
       if (ref?.kind === 'plan' || ref?.kind === 'continue') {
         scopes.add(ref.id);
         label = token.tokens
@@ -145,9 +149,17 @@ export function bindWorkRuns(
     continued: !!inherited,
   };
   workRuns.set(submission, binding);
+  const clicked =
+    source?.clickedStart && runLinks === 1 && !scopes.size && !splits.length
+      ? [...requests][0]
+      : undefined;
   return {
     label: id ? label : undefined,
-    scope: draft ? { confirmed: draft } : { plan: start },
+    scope: clicked
+      ? { workStart: { item_id: clicked[0], request_id: clicked[1] } }
+      : draft
+        ? { confirmed: draft }
+        : { plan: start },
     ticket,
     bindSplit: creation
       ? (ref: string) => {
@@ -175,6 +187,13 @@ function inConversation(item: WorkItem, scene: string) {
     item.dispatch?.sceneId === scene ||
     item.launches?.some((launch) => launch.sceneId === scene)
   );
+}
+
+function directoryReview(review: WorkReview): WorkReview {
+  return {
+    ...review,
+    confirm: async (...args) => (args[2] === 'directory' ? true : review.confirm(...args)),
+  };
 }
 
 // Limit the plan to locally submitted Work references and records visible in
@@ -211,11 +230,7 @@ async function planReview(
       path.isAbsolute(input.directory) &&
       (await plan.checkFile(input.directory, true))
     )
-      return {
-        ...review,
-        confirm: async (...args: Parameters<WorkReview['confirm']>) =>
-          args[2] === 'directory' ? true : review.confirm(...args),
-      };
+      return directoryReview(review);
     return;
   }
   if (!plan.confirmed || policy.kind !== 'action') return;
@@ -326,7 +341,11 @@ function parentSandboxScope(
 }
 // The engine can proceed to source review only when nothing ran.
 const sourceRequired = JSON.stringify({ text: null });
-type Decisions = { access: Map<string, boolean>; receipts: Map<string, string> };
+type Decisions = {
+  access: Map<string, boolean>;
+  directoryReviews: Map<string, boolean>;
+  receipts: Map<string, string>;
+};
 const changed = () => new AgentError(t('connectionChanged'), 409);
 
 // Validate the actual resource before any source or access question. Reads of
@@ -632,7 +651,11 @@ export class WorkPermissions {
     const binding = workRuns.get(review.submission);
     let decisions = this.decisions.get(review.submission);
     if (!decisions) {
-      decisions = { access: binding?.access ?? new Map(), receipts: new Map() };
+      decisions = {
+        access: binding?.access ?? new Map(),
+        directoryReviews: new Map(),
+        receipts: new Map(),
+      };
       this.decisions.set(review.submission, decisions);
     }
     const key = (resource: unknown) => scopeKey(owner, scene, resource);
@@ -643,7 +666,8 @@ export class WorkPermissions {
     let canSave = !!owner.subject;
     let reviewedGroup: WorkReview | undefined;
     let validateTargets: (() => Promise<void>) | undefined;
-    let fullAccess = false;
+    const trusted = !!owner.subject && !!scene;
+    const fullAccess = trusted && !!review.fullAccess && !review.workflowOnly;
     let mutation = false;
     let receipt: string | undefined;
     const remember = (text: string) => {
@@ -665,9 +689,6 @@ export class WorkPermissions {
       boundary = sandboxBoundary(command.boundary);
     } else {
       const policy = workOperation(command);
-      const trusted = !!owner.subject && !!scene;
-      fullAccess =
-        trusted && policy.kind === 'action' && !!review.fullAccess && !review.workflowOnly;
       mutation = policy.kind !== 'read' && policy.kind !== 'directory';
       if ((policy.kind === 'impact' || policy.kind === 'action') && policy.replayable)
         receipt = key(command);
@@ -732,6 +753,7 @@ export class WorkPermissions {
           cancelled ? { denied: true } : { text, confirmed: confirmed || undefined },
         );
       };
+      if (policy.kind === 'directory' && fullAccess) return perform(directoryReview(review));
       if (policy.kind === 'directory' || policy.kind === 'impact') return perform(scoped ?? review);
       if (scoped) return perform(scoped);
       if (trusted && internalAnswer) return perform({ ...review, internalOnly: true });
@@ -829,17 +851,28 @@ export class WorkPermissions {
         ? JSON.stringify({ cancelled: true })
         : 'deny';
     if (previous === false) return denied;
-    // A remembered directory covers access, but cannot confirm a new
-    // request. Keep its original grant ID and revocation lifetime.
-    if (saved && typeof command !== 'string' && command.confirmRequest && previous === undefined) {
-      const accepted = await review.confirm(
-        chatText('useSavedDirectory'),
-        detail,
-        undefined,
-        undefined,
-        'task',
-      );
-      check();
+    // A saved directory still needs a source decision in standard mode.
+    // Keep it on this submission, separate from grants shared with a plan.
+    if (
+      !fullAccess &&
+      saved &&
+      typeof command !== 'string' &&
+      command.confirmRequest &&
+      previous === undefined
+    ) {
+      const reviewKey = taskKey(saved.id);
+      let accepted = decisions.directoryReviews.get(reviewKey);
+      if (accepted === undefined) {
+        accepted = !!(await review.confirm(
+          chatText('useSavedDirectory'),
+          detail,
+          undefined,
+          undefined,
+          'task',
+        ));
+        check();
+        decisions.directoryReviews.set(reviewKey, accepted);
+      }
       if (!accepted) return denied;
     } else if (!fullAccess && !saved && previous === undefined) {
       const message = chatText(

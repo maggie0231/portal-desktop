@@ -15,6 +15,7 @@ import { verifyDevices, verifyInputs, verifyRecordings } from './device-access.m
 import {toolProfile,verifyLocalTools} from './local-tool-access.mjs';
 import { managedChat } from '../support/managed-chat.mjs';
 const chat=managedChat();
+const generatedRequest = process.argv.includes('--generated-request');
 const directory = await mkdtemp(path.join(os.tmpdir(), 'portal-permissions-package-'));
 const workspace = path.join(directory, 'workspace');
 await mkdir(workspace); await mkdir('output/playwright', {recursive:true});
@@ -80,6 +81,14 @@ const server = createServer((req,res) => {
     });
     return;
   }
+  if (generatedRequest && url.pathname === '/v1/chat/completions') {
+    req.resume();
+    const delta = { role: 'assistant', content: 'Ready' };
+    const frame = { id: 'fixture', choices: [{ index: 0, delta, finish_reason: 'stop' }] };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.end('data: ' + JSON.stringify(frame) + '\n\ndata: [DONE]\n\n');
+    return;
+  }
   if(chat.accepts(req)) return chat.receive(req,res);
   if(req.method==='POST' && url.pathname.endsWith('/api/attachments')) uploads++;
   res.setHeader('Content-Type','application/json');
@@ -135,10 +144,22 @@ validation: try {
   };
   await launch();
   await page.getByRole('button',{name:'连接我的 Being'}).waitFor();
+  const config = path.join(directory, 'work-start.toml');
+  if (generatedRequest) {
+    await writeFile(config, 'name = "work-start"\nworkspace = ' + JSON.stringify(workspace)
+      + '\nkits_enabled = false\n[subagent]\nstate_dir = ' + JSON.stringify(path.join(directory, 'state')) + '\n');
+  }
   await page.evaluate(settings => window.beings.save(settings), {
     connectionLink: `http://127.0.0.1:${server.address().port}/fixture/?token=permission-test`,
-    portalConfigPath:localTools?await toolProfile(directory,workspace):undefined,
-    portalName: 'permission-test', workspace:historyTest?'':workspace, backgroundEnabled: background,
+    portalConfigPath:localTools?await toolProfile(directory,workspace):generatedRequest?config:undefined,
+    ...(generatedRequest && {
+      subagentInherit: false,
+      subagentSetup: { enabled: true, provider: 'portal-custom', api: 'openai-completions',
+        model: 'fixture', base_url: 'http://127.0.0.1:' + server.address().port + '/v1',
+        api_key: 'local-model-fixture', thinking: 'off' },
+    }),
+    // The imported tool profile supplies its own workspace.
+    portalName: 'permission-test', workspace:historyTest || localTools || generatedRequest?'':workspace, backgroundEnabled: background,
     autoStart: true, allowExec: true, kitsEnabled: false, permissionMode: 'supervised',
   });
   await waitForChatReady(page);

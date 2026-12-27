@@ -718,6 +718,8 @@ export function createChatBridge(state: ChatState) {
                 draftPrefix =
                   data.reference === false ? '' : data.text.split('以下是引用内容：')[0];
               state.appendDraft(data.text);
+              if (!previous && typeof data.workStart === 'string')
+                state.composer.workStart = data.workStart;
               if (data.reference === false) requestAnimationFrame(() => ui.focus());
               else ui.focus();
             }

@@ -496,17 +496,21 @@ export class AppModel extends Store {
         });
     });
   }
-  async draftWorkMessage(text: string, originSceneId?: string) {
+  async draftWorkMessage(text: string, originSceneId?: string, action?: 'start') {
     const source = this.chatSource;
     const currentSceneId = this.snapshot?.chatScene?.scene_id;
     const sceneId = originSceneId || currentSceneId || this.snapshot?.chatSessions?.[0]?.scene_id;
     if (!sceneId || !source || this.chatLoading)
       throw new Error(t('beingChatIsConnectingTryAgain'));
     if (sceneId !== currentSceneId) await this.changeChatSession('select', sceneId);
+    const workStart =
+      action === 'start' && source === this.chatSource
+        ? await this.api.prepareWorkStart?.(sceneId, text)
+        : undefined;
     if (source !== this.chatSource || sceneId !== this.snapshot?.chatScene?.scene_id)
       throw new Error(t('beingChatChangedAddTheDraft'));
     this.navigate('chat');
-    this.workspace.compose({ text, sceneId, append: true });
+    this.workspace.compose({ text, sceneId, append: true, workStart });
   }
   readonly workspace = new WorkspaceModel(
     (view) => this.navigate(view),

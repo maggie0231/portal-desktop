@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 
 const server = spawn(process.execPath, ['tests/app/workspace-layout.mjs'], { env: { ...process.env, PORTAL_LAYOUT_PREVIEW: '1', PORTAL_LAYOUT_PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let browser, page;
-try {
+navigation: try {
   const origin = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('Preview startup timed out')), 20000);
     let output = '';
@@ -19,7 +19,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(origin);
-  await page.evaluate(() => {
+  const setup = () => page.evaluate(() => {
     const f = window.connectorFixture = { accounts: {}, installed: [], enables: {}, previews: [], opened: [], removed: [], lifecycleCalls: [], receipts: {}, accesses: {}, toolCalls: [], calls: {}, authorized: false, authenticated: false, authenticating: false, listeners: [] };
     const kits = ['GitHub', 'Slack', 'API Only', 'Slow', 'Failure'].map(name => ({ release_id: name, kit_id: name, name, version: '1.0.0', category: '生产力', runtimes: ['cloud'], requires_accounts: true, account_providers: [name], description: '连接你的应用，使用账户中的工具。', availability: 'listed' }));
     f.kits = kits;
@@ -166,6 +166,13 @@ try {
     }, bounds: async () => {}, subscribe: listener => { f.listeners.push(listener); return () => { f.listeners = f.listeners.filter(item => item !== listener); }; }, connectors };
     window.fixtureApp.openClientSettings();
   });
+  if (process.argv.includes('--calendar-permissions')) {
+    const { verifyCalendarPermissions } = await import('./calendar-permissions.mjs');
+    await verifyCalendarPermissions(page, setup);
+    assert.deepEqual(errors, []);
+    break navigation;
+  }
+  await setup();
   const settings = page.locator('#client-settings-dialog');
   const button = name => settings.getByRole('button', { name, exact: true });
   const card = name => settings.getByRole('button', { name: `查看 ${name} 详情`, exact: true });

@@ -15,7 +15,8 @@ import type {
   HomeConnectorToolChange,
 } from '../../../shared/home/api';
 import { publicErrorMessage } from '../../../shared/errors';
-import { independentAccess, toolKey, usableAccount } from '../models/catalog';
+import { toolKey, usableAccount } from '../models/catalog';
+import { toggleAccountAccess } from '../services/account-access';
 
 export function useConnectorTools({
   model,
@@ -186,34 +187,13 @@ export function useConnectorTools({
     setError('');
     pendingToolBatch.current = undefined;
     try {
-      const [detail, installation, access] = await Promise.all([
-        api.detail(releaseId),
-        api.installation(activeInstallationId),
-        api.beingAccess(activeInstallationId),
-      ]);
-      if (!current()) return;
-      const account = detail.accounts.find((item) => item.id === accountId);
-      if (
-        !account ||
-        installation.id !== activeInstallationId ||
-        !independentAccess(account, detail.accounts, [installation]) ||
-        access.being_profile_id !== beingAccess.being_profile_id ||
-        access.revision !== beingAccess.revision ||
-        access.enabled !== beingAccess.enabled ||
-        (!access.enabled && !usableAccount(account, installation))
-      )
-        throw new Error(t('toolStatusChangedReviewTheLatest'));
-      const next = await api.setBeingAccess(
-        activeInstallationId,
-        !beingAccess.enabled,
-        beingAccess.revision,
+      const next = await toggleAccountAccess(
+        api,
+        { releaseId, installationId: activeInstallationId, accountId },
+        beingAccess,
+        current,
       );
-      if (!current()) return;
-      if (
-        next.being_profile_id !== beingAccess.being_profile_id ||
-        next.enabled !== !beingAccess.enabled
-      )
-        throw new Error(t('toolStatusChangedReviewTheLatest'));
+      if (!next || !current()) return;
       setBeingAccess({ installationId: activeInstallationId, access: next });
       await loadTools(activeInstallationId, true);
     } catch (error) {

@@ -143,6 +143,7 @@ export async function createDesktopCommands(options: {
       const current = approvalDialogs.current();
       if (current) logApproval({ event: 'queued', behindId: current.id });
     },
+    () => store.currentAccess,
   );
   const driver = computerDriver(nativeResource());
   const preview = new ComputerPreview(
@@ -200,7 +201,7 @@ export async function createDesktopCommands(options: {
     request: ClientCommandRequest,
     signal: AbortSignal,
     waitForApproval?: ExecutionContext['waitForApproval'],
-    fullAccess = false,
+    workFullAccess = false,
   ): Promise<string> {
     if (request.verb === 'device-action' && options.deviceAction)
       return options.deviceAction(request, signal);
@@ -254,6 +255,9 @@ export async function createDesktopCommands(options: {
         const current = () => options.activeSubmission?.(verifySource, request.sceneId, true);
         const source = current();
         if (!source) throw new Error(t('approvalCancelled'));
+        // Portal has already resolved a unique live send. Require the same
+        // association and access mode here before acknowledging this message.
+        if (full && store.currentAccess === 'full-access') return 'allow-once';
         const accepted = await confirmOperation({
           title: t('selectChatSource', { summary }),
           scope: 'turn',
@@ -350,6 +354,7 @@ export async function createDesktopCommands(options: {
               : undefined));
       const submission = resolveSubmission();
       if (!submission) throw new Error(t('approvalCancelled'));
+      const fullAccess = shell ? store.currentAccess === 'full-access' : workFullAccess;
       const confirmRequest = shell && manual && body.chatSource.confirmRequest === true;
       const title = t(manual ? 'selectChatSource' : 'submittedChatSource', { summary });
       return options.reviewWork(

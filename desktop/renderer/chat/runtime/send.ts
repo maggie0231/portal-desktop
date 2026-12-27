@@ -1,7 +1,7 @@
 import type { chatResponseFailure } from '../../../shared/chat/network';
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { deviceMessageHeader } from '../../../shared/devices';
-import { permissionPlanHeader } from '../../../shared/security';
+import { permissionPlanHeader, workStartHeader } from '../../../shared/security';
 import type { PendingReply } from './stream-turn';
 import type { StreamContext, StreamOptions } from './types';
 import { imagePreviews } from '../attachments/services/image-previews';
@@ -87,8 +87,17 @@ export function createMessageSender(
   },
 ) {
   const { apiUrl, fetch, homeChat, browserScenePayload, sendRequest } = transport;
-  const deviceNoticeHeaders = (message?: Message | null): Record<string, string> =>
-    state.desktop && !homeChat && message ? { [deviceMessageHeader]: message.id } : {};
+  const localHeaders = (
+    message: Message | null | undefined,
+    options: StreamSendOptions,
+  ): Record<string, string> =>
+    state.desktop && !homeChat
+      ? {
+          ...(message && { [deviceMessageHeader]: message.id }),
+          ...(options.workStart && { [workStartHeader]: options.workStart }),
+          ...(options.permissionPlan && { [permissionPlanHeader]: options.permissionPlan }),
+        }
+      : {};
   const {
     removeMessage,
     addMessage,
@@ -349,10 +358,7 @@ export function createMessageSender(
         signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
-          ...deviceNoticeHeaders(localMessage),
-          ...(state.desktop && !homeChat && sendOptions.permissionPlan
-            ? { [permissionPlanHeader]: sendOptions.permissionPlan }
-            : {}),
+          ...localHeaders(localMessage, sendOptions),
         },
         body,
       });
@@ -651,15 +657,9 @@ export function createMessageSender(
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...deviceNoticeHeaders(localMessage),
-            ...(state.desktop && sendingScene.sceneId
-              ? {
-                  'X-Portal-Scene-Id': sendingScene.sceneId,
-                  ...(sendOptions.permissionPlan
-                    ? { [permissionPlanHeader]: sendOptions.permissionPlan }
-                    : {}),
-                }
-              : {}),
+            ...localHeaders(localMessage, sendOptions),
+            ...(state.desktop &&
+              sendingScene.sceneId && { 'X-Portal-Scene-Id': sendingScene.sceneId }),
           },
           body,
           signal: sendController.signal,

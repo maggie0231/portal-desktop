@@ -264,6 +264,7 @@ export function DeviceSettings({ api }: { api: AppModel['api'] }) {
           <h3>{t('systemApps')}</h3>
           <p>{api.platform === 'darwin' ? t('systemCalendarScope') : t('systemScope')}</p>
           {systemApps.map((key) => {
+            if (key === 'calendar') return null;
             if (!data.enabled.includes(key)) return toggle(key);
             const picker = key === 'contacts' || key === 'photos';
             const status = picker ? undefined : data[`${key}Status`];

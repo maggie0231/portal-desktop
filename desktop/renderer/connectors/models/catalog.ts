@@ -1,5 +1,6 @@
 import type {
   HomeConnectorAccount,
+  HomeConnectorAPI,
   HomeConnectorCatalogItem,
   HomeConnectorDetail,
   HomeConnectorInstallation,
@@ -8,6 +9,43 @@ import type {
 } from '../../../shared/home/api';
 import { permissionKit } from '../../town/models/tool-library';
 import type { LocalKit } from '../../../shared/host/tools';
+
+export interface ConnectorAccountTarget {
+  releaseId: string;
+  installationId: string;
+  accountId: string;
+}
+
+export async function loadConnectorCatalog(
+  api: Pick<HomeConnectorAPI, 'catalog' | 'installations'>,
+  search: string,
+  current: () => boolean,
+) {
+  return Promise.all([
+    (async () => {
+      const result = await api.catalog(search ? { q: search } : {});
+      const items = [...result.items];
+      let after = result.next_after;
+      while (after && current()) {
+        const next = await api.catalog({ q: search, after });
+        items.push(...next.items);
+        after = next.next_after;
+      }
+      return { ...result, items };
+    })(),
+    (async () => {
+      const result = await api.installations();
+      const items = [...result.items];
+      let after = result.next_after;
+      while (after && current()) {
+        const next = await api.installations(after);
+        items.push(...next.items);
+        after = next.next_after;
+      }
+      return items;
+    })(),
+  ]);
+}
 
 export const pendingStatuses = ['awaiting_account', 'preparing', 'unknown'];
 const hasLocalRuntime = (kit: HomeConnectorCatalogItem) => (kit.runtimes || []).includes('local');

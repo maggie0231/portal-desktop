@@ -570,7 +570,18 @@ it('binds a standalone Work launch to the run reference in the live submission',
   const link = workDraftLink(item.title, id, { kind: 'run', value: 'initial' });
   const denied = JSON.stringify({ cancelled: true });
   try {
-    bindWorkRuns(submission, 'scene', 'Start ' + link, async () => false);
+    const scope = (text: string, clickedStart: boolean) =>
+      bindWorkRuns({}, 'scene', text, async () => false, { connection: {}, clickedStart }).scope;
+    expect(scope(link, false).workStart).toBeUndefined();
+    expect(scope(link + ' ' + link, true).workStart).toBeUndefined();
+    expect(scope('`' + link + '`', true).workStart).toBeUndefined();
+    const retry = workDraftLink(item.title, id, { kind: 'run', value: 'after-prior' });
+    expect(scope(retry, true).workStart).toEqual({ item_id: id, request_id: 'after-prior' });
+    const bound = bindWorkRuns(submission, 'scene', 'Start ' + link, async () => false, {
+      connection: {},
+      clickedStart: true,
+    });
+    expect(bound.scope.workStart).toEqual({ item_id: id, request_id: 'initial' });
     const workflow = async (command: string, source = submission, scene = 'scene') =>
       JSON.parse(await run(command, source, scene, true)).text;
     expect(await workflow(read, {})).toBe(read);
@@ -740,7 +751,7 @@ it('authorizes the actual projects of parallel tasks and checks them again after
   }
 });
 
-it('uses full access for Work writes and external dispatch without carrying grants into supervised calls', async () => {
+it('uses full access for Work reads, writes and external dispatch without carrying grants into supervised calls', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-access-'));
   const owner = { endpoint: 'being', subject: 'owner', directory };
   const item = { id: 'work_1', title: 'Build', executor: 'codex', sourceSceneId: 'scene' };
@@ -755,6 +766,7 @@ it('uses full access for Work writes and external dispatch without carrying gran
     permissions.run(owner, 'scene', command, { current: () => true, submission, confirm, fullAccess }, ctx, execute);
   const launch = 'run {"item_id":"work_1","executor":"codex"}';
   try {
+    await expect(run('sessions', true)).resolves.toBe('done');
     await expect(run(launch, true)).resolves.toBe('done');
     await expect(run('note {"item_id":"work_1","value":"Ready"}', true)).resolves.toBe('done');
     await expect(run('update {"item_id":"work_1","title":"New"}', true)).resolves.toBe('done');
@@ -763,7 +775,7 @@ it('uses full access for Work writes and external dispatch without carrying gran
     expect(JSON.parse(await run(launch, false, original))).toEqual({ cancelled: true });
     expect(JSON.parse(await run(launch, true, original))).toEqual({ cancelled: true });
     expect(confirm).toHaveBeenCalledOnce();
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(4);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -899,17 +911,26 @@ it('shares only an active sandbox across chat and its tasks, in both directions'
       id,
     );
     const confirmRequest = vi.fn(async () => false);
-    const useSaved = () =>
+    const useSaved = (fullAccess = false, submission = {}, resourceRevision = 0) =>
       network.reviewWork(
-        { boundary: nested, confirmRequest: true, arguments: { command: 'build' } },
+        { boundary: nested, confirmRequest: true, resourceRevision, arguments: { command: 'build' } },
         'scene',
         signal,
-        { submission: {}, current: () => true, confirm: confirmRequest },
+        { submission, current: () => true, confirm: confirmRequest, fullAccess },
       );
-    expect(await useSaved()).toBe('deny');
+    expect(await useSaved(true)).toBe(id);
+    expect(await useSaved(true)).toBe(id);
+    expect(confirmRequest).not.toHaveBeenCalled();
+    const denied = {};
+    expect(await useSaved(false, denied)).toBe('deny');
     confirmRequest.mockResolvedValue(true);
-    expect(await useSaved()).toBe(id);
+    expect(await useSaved(false, denied)).toBe('deny');
+    const accepted = {};
+    expect(await useSaved(false, accepted)).toBe(id);
+    expect(await useSaved(false, accepted)).toBe(id);
     expect(confirmRequest).toHaveBeenCalledTimes(2);
+    expect(await useSaved(false, accepted, 1)).toBe(id);
+    expect(confirmRequest).toHaveBeenCalledTimes(3);
     expect(confirmRequest).toHaveBeenCalledWith(
       expect.any(String),
       expect.stringContaining(root),
@@ -931,6 +952,12 @@ it('shares only an active sandbox across chat and its tasks, in both directions'
     runtime.subject = 'owner';
     await network.revokeWorkGrant(id);
     expect(await lookup()).toBe('missing');
+    expect(await useSaved(true)).toBe('allow-once');
+    expect(await lookup()).toBe('missing');
+    expect(confirmRequest).toHaveBeenCalledTimes(3);
+    confirmRequest.mockResolvedValue(false);
+    expect(await useSaved(false, accepted)).toBe('deny');
+    expect(confirmRequest).toHaveBeenCalledTimes(4);
     const task = (prompt: () => Promise<string>) =>
       network.taskSandbox('owner', 'scene', boundary, signal, prompt);
     expect(await task(async () => 'allow-once')).toBe('allow-once');

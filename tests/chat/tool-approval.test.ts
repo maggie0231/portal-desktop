@@ -32,6 +32,29 @@ it('reviews recovered copies together without turning them into a directory gran
 const request = { endpoint: 'https://fixture.test/being', verb: 'security-approve', sceneId: 'scene-a',
   args: JSON.stringify({ tool: 'portal_exec', arguments: { command: 'echo hello' }, workspace: 'D:\\work' }) };
 
+it('skips routine chat approvals only while full access is active and preserves separate decisions', async () => {
+  const prompt = vi.fn(async () => false);
+  let full = true;
+  const approval = new ToolApproval(prompt, undefined, () => full ? 'full-access' : 'supervised');
+  const target = path.join(process.cwd(), 'document');
+  const ask = (fields: object) => approval.request({ ...request, args: JSON.stringify({
+    workspace: process.cwd(), tool: 'portal_file_read', isolation: 'file-scope',
+    target, arguments: { path: target }, chatSource: { summary: 'Read', manual: true }, ...fields,
+  }) }, new AbortController().signal);
+  expect(await ask({})).toBe('allow-once');
+  expect(await ask({ tool: 'portal_web_fetch', isolation: 'public-site-read',
+    arguments: { origin: 'https://docs.example' } })).toBe('allow-once');
+  await expect(ask({ chatSource: { manual: true } })).rejects.toThrow();
+  expect(prompt).not.toHaveBeenCalled();
+  expect(await ask({ chatSource: undefined })).toBe('deny');
+  expect(await ask({ managedTask: 'task' })).toBe('deny');
+  expect(await ask({ tool: 'portal_file_write', confirmReplacement: true })).toBe('deny');
+  expect(await ask({ tool: 'portal_subagent_control', arguments: { action: 'retry' } })).toBe('deny');
+  full = false;
+  expect(await ask({})).toBe('deny');
+  expect(prompt).toHaveBeenCalledTimes(5);
+});
+
 it('offers duration only for scoped ordinary file requests, never for replacements or copies', async () => {
   const workspace = process.cwd();
   const target = path.join(workspace, 'document');

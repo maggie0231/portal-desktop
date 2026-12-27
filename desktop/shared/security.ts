@@ -1,6 +1,7 @@
 import { t } from './locales/common';
 export type PermissionMode = 'supervised' | 'full-access';
 // Local chat transport only. Never pass a plan handle to the upstream model.
+export const workStartHeader = 'X-Portal-Work-Start';
 export const permissionPlanHeader = 'X-Portal-Permission-Plan';
 
 export interface StopReport {

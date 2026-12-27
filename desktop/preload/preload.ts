@@ -333,6 +333,7 @@ const api: DesktopAPI = {
   changeAccessMode: (scope, revision, full, approval) =>
     invoke('beings:change-access-mode', scope, revision, full, approval),
   onAccessModeChanged: subscribe('beings:access-mode-changed'),
+  prepareWorkStart: (scene, text) => invoke('beings:prepare-work-start', scene, text),
   devicePermissions: () => invoke('beings:device-permissions'),
   changeDevicePermission: (scope, revision, change) =>
     invoke('beings:change-device-permission', scope, revision, change),

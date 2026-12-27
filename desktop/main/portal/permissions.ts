@@ -67,6 +67,10 @@ export function registerPermissionIpc(
     if (!capability || connection !== store.connection || current().pid !== runtime.pid)
       throw changed();
     validate?.();
+    // Older engines reject unknown beginChat fields. Keep their source prompt.
+    if ('workStart' in input && capability.workStart !== true) {
+      input = { ...input, workStart: undefined };
+    }
     const response = await fetch(`http://127.0.0.1:${capability.port}/api/permissions`, {
       method: 'POST',
       headers: {
@@ -247,6 +251,28 @@ export function registerPermissionIpc(
   }
 
   if (proxy) {
+    // Only the trusted shell can register a Start click. The local header
+    // follows a queued send, but is useless after consumption or reconnection.
+    const starts = new WeakMap<object, Map<string, string>>();
+    const fingerprint = (scene: string, text: string) =>
+      contentHash(JSON.stringify([scene, text.trim()]));
+    handle('beings:prepare-work-start', (scene, text) => {
+      const connection = store.connection;
+      if (
+        !connection ||
+        typeof scene !== 'string' ||
+        !scene ||
+        scene !== paths?.currentScene?.() ||
+        typeof text !== 'string' ||
+        !text.trim()
+      )
+        return;
+      const ticket = randomUUID();
+      const pending = starts.get(connection) ?? new Map<string, string>();
+      pending.set(ticket, fingerprint(scene, text));
+      starts.set(connection, pending);
+      return ticket;
+    });
     proxy.onSubmission = async (
       connection,
       scene,
@@ -254,7 +280,11 @@ export function registerPermissionIpc(
       signal,
       continuation,
       deviceMessageId,
+      workStart,
     ) => {
+      const pending = starts.get(connection);
+      const start = workStart ? pending?.get(workStart) : undefined;
+      if (workStart) pending?.delete(workStart);
       if (connection !== store.connection || !current().pid) return;
       // Chat still works offline from Portal. Without a registration there is
       // no authority to perform local actions on behalf of this message.
@@ -272,7 +302,11 @@ export function registerPermissionIpc(
           if (proxy.submissions.get(id) !== submission) throw changed();
           return status.allowed === true;
         },
-        { connection, continuation },
+        {
+          connection,
+          continuation,
+          clickedStart: !!start && start === fingerprint(scene, message),
+        },
       );
       const result = await request(
         {

@@ -11,6 +11,7 @@ export function managedChat() {
       let body = '';
       for await (const chunk of request) body += chunk;
       assert.equal(request.headers['x-portal-permission-plan'], undefined);
+      assert.equal(request.headers['x-portal-work-start'], undefined);
       const { scene_id, message, scene_meta } = JSON.parse(body);
       const submission = request.headers['x-portal-submission'];
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -22,7 +23,7 @@ export function managedChat() {
     async step(page, message, run, permissions) {
       assert.equal(pending, undefined);
       const incoming = new Promise(resolve => { pending = resolve; });
-      const send = page.evaluate(async ({ message, ticket }) => {
+      const send = typeof message === 'function' ? message().then(() => incoming) : page.evaluate(async ({ message, ticket }) => {
         const response = await fetch('beings://chat/api/chat/stream', {
           method: 'POST', body: JSON.stringify({ message }),
           headers: ticket ? { 'X-Portal-Permission-Plan': ticket } : {},

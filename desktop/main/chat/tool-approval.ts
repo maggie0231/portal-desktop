@@ -9,6 +9,7 @@ import { approvalControls } from '../../shared/security';
 import type {
   FileGrantScope,
   NamedOperation,
+  PermissionMode,
   FileSelections,
   FileApprovalItem,
   ToolApprovalView,
@@ -81,6 +82,7 @@ export class ToolApproval {
   constructor(
     private prompt: (input: ApprovalPrompt) => Promise<ApprovalResult>,
     private onEnqueue?: () => void,
+    private currentAccess?: () => PermissionMode,
   ) {}
 
   async request(
@@ -124,6 +126,19 @@ export class ToolApproval {
     };
     if (value?.items === undefined) {
       const prompt = this.parse(request, signal, value);
+      // Only live chat requests use the Being's mode here. Managed tasks can
+      // have stricter executor policies. Never store a permanent decision.
+      if (
+        request.sceneId &&
+        value.chatSource &&
+        !value.managedTask &&
+        !value.taskId &&
+        !prompt.resumable &&
+        !sandbox &&
+        approvalControls(prompt).accessMode &&
+        this.currentAccess?.() === 'full-access'
+      )
+        return 'allow-once';
       prompt.sceneId = request.sceneId;
       prompt.conversation = request.sceneId
         ? { endpoint: request.endpoint, sceneId: request.sceneId }

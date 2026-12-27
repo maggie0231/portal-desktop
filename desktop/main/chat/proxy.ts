@@ -1,6 +1,6 @@
 import { deliveryScope } from '../portal/service-record';
 import { deviceMessageHeader } from '../../shared/devices';
-import { permissionPlanHeader } from '../../shared/security';
+import { permissionPlanHeader, workStartHeader } from '../../shared/security';
 import { deliveryScopeHeader } from '../../shared/chat/history';
 import { t } from '../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
@@ -92,6 +92,7 @@ export class ChatProxy {
     signal: AbortSignal,
     continuation?: string,
     deviceMessageId?: string,
+    workStart?: string,
   ) => Promise<ChatSubmission | undefined>;
   onWorkSplit?: (endpoint: string, sceneId: string, split: SubmittedWorkSplit) => Promise<string>;
   attachmentSources?: Pick<AttachmentDownloads, 'bindSource' | 'sourcePaths'>;
@@ -489,6 +490,7 @@ export class ChatProxy {
             controller.signal,
             request.headers.get(permissionPlanHeader) ?? undefined,
             request.headers.get(deviceMessageHeader) ?? undefined,
+            request.headers.get(workStartHeader) ?? undefined,
           );
           if (submission) upstream.headers.set('X-Portal-Submission', submission.id);
           controller.signal.throwIfAborted();

@@ -184,6 +184,16 @@ it('queues same-scene input, allows priority interruption and cancellation, then
     expect(state.queued).toBe(1);
     await runtime.send('direct',[],{mode:'interrupt'});
     expect(sent.mock.calls.at(-1)?.[0]).toBe('direct');
+    await runtime.send('start', [], { mode: 'interrupt', workStart: 'click' });
+    const start = state.items.find((item:any) => item.text === 'start');
+    expect(start.canInterruptQueued).toBe(false);
+    await start.interruptQueued();
+    expect(sent).toHaveBeenCalledTimes(2);
+    await runtime.send('edit start', [], { workStart: 'other-click' });
+    const edit = state.items.find((item:any) => item.text === 'edit start');
+    await edit.editQueued('changed');
+    expect([...rows.values()].find(row => row.text === 'changed').sendOptions.workStart).toBeUndefined();
+    await edit.cancelQueued();
     await runtime.selectScene({sceneId:'b'});
     await runtime.send('other-scene',[],{mode:'interrupt'});
     expect(state.canInterruptQueue).toBe(false);
@@ -193,7 +203,8 @@ it('queues same-scene input, allows priority interruption and cancellation, then
     activity.a = false;
     runtime.updateSceneTasks([]);
     await vi.advanceTimersByTimeAsync(2100);
-    expect(sent.mock.calls.map(call=>call[0])).toEqual(['priority','direct','edited first','other-scene']);
+    expect(sent.mock.calls.map(call=>call[0])).toEqual(['priority','direct','edited first','start','other-scene']);
+    expect(sent.mock.calls[3][2].workStart).toBe('click');
     expect(sent.mock.calls[2][1]).toEqual(files);
     expect(rows.size).toBe(0);
     expect(state.items.filter((item:any)=>item.queued)).toHaveLength(0);

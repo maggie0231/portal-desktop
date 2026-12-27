@@ -130,6 +130,7 @@ export interface DesktopRequests {
   'beings:finish-recording': Desktop['finishRecording'];
   'beings:access-mode': Desktop['accessMode'];
   'beings:change-access-mode': Desktop['changeAccessMode'];
+  'beings:prepare-work-start': Desktop['prepareWorkStart'];
   'beings:device-permissions': Desktop['devicePermissions'];
   'beings:change-device-permission': Desktop['changeDevicePermission'];
   'beings:select-task-workspace': Desktop['selectTaskWorkspace'];

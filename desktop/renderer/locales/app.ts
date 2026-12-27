@@ -282,8 +282,8 @@ export const messages = {
     zh: '逐次确认后在指定文档内滚动、翻页，或在支持的多行编辑区点击定位、插入文字。',
   },
   systemCalendarScope: {
-    en: 'Choose a day of events or reminders, an email address, a message, a note or a photo. You can also select an exported file. Review the draft before sending.',
-    zh: '可按任务选择一天的日程或提醒事项、一个邮箱地址、一封邮件、一条备忘录或一张照片。也可手选导出副本。加入草稿后由你核对并发送。',
+    en: 'Choose a day of reminders, an email address, a message, a note or a photo. You can also select an exported file. Review the draft before sending.',
+    zh: '可按任务选择一天的提醒事项、一个邮箱地址、一封邮件、一条备忘录或一张照片。也可手选导出副本。加入草稿后由你核对并发送。',
   },
   captureWindow: { en: 'Selected window', zh: '指定窗口' },
   captureRegion: { en: 'Selected area', zh: '矩形区域' },
@@ -629,7 +629,32 @@ export const messages = {
   },
   appUse: { en: 'Add to draft', zh: '加入草稿' },
   appSetting: { en: 'Save settings', zh: '保存设置' },
-  systemApps: { en: 'System apps', zh: '系统应用' },
+  systemApps: { en: 'System apps on this device', zh: '本机系统应用' },
+  cloudCalendars: { en: 'Cloud calendars', zh: '云端日历' },
+  cloudCalendarScope: {
+    en: 'Each switch controls access to the entire app account on all devices for this Being. Turning it off keeps the account connected and preserves tool settings.',
+    zh: '每个开关控制此 Being 在所有设备上对该应用账号的访问。关闭后保留账号连接和工具设置。',
+  },
+  cloudCalendarSwitch: {
+    en: 'Allow Being to use {app} · {account}',
+    zh: '允许 Being 使用 {app} · {account}',
+  },
+  cloudCalendarEmpty: {
+    en: 'No calendar connections found. Manage connections in Cloud apps.',
+    zh: '未找到云端日历连接，可在云端应用中查看和管理。',
+  },
+  cloudCalendarActive: { en: 'Connected · Being access enabled', zh: '已连接 · 已允许 Being 使用' },
+  cloudCalendarPaused: { en: 'Connected · Being access paused', zh: '已连接 · Being 访问已暂停' },
+  cloudCalendarUnavailable: { en: 'Calendar connection unavailable', zh: '日历连接暂不可用' },
+  cloudCalendarWrites: { en: 'Includes write actions', zh: '包含写入操作' },
+  cloudCalendarTools: {
+    en: '{enabled} of {total} actions enabled · {mode}',
+    zh: '已启用 {enabled}/{total} 个操作 · {mode}',
+  },
+  manageCloudCalendar: {
+    en: 'Manage permissions for {app} · {account}',
+    zh: '管理 {app} · {account} 的权限',
+  },
   systemScope: {
     en: 'When requested, choose one photo or exported file in the system picker. Review the draft and send it yourself. No direct access to accounts or libraries.',
     zh: '任务需要时，用系统选择器手选一张照片或一份导出副本。加入草稿后由你核对并发送，不直接访问应用账号或资料库。',

@@ -4,10 +4,14 @@ import path from 'node:path';
 import os from 'node:os';
 import { SettingsStore } from '../../desktop/main/app/settings';
 import { registerPermissionIpc } from '../../desktop/main/portal/permissions';
+import type { ChatProxy } from '../../desktop/main/chat/proxy';
+import { workDraftLink } from '../../desktop/shared/work/draft';
+import { TOOL_APPROVAL_TIMEOUT_MS } from '../../desktop/shared/security';
+import { portalCapability } from '../../desktop/main/work/portal';
 import type { DesktopAPI } from '../../desktop/shared/types';
 
 vi.mock('../../desktop/main/work/portal', () => ({
-  portalCapability: async () => ({ port: 1, token: 'fixture' }),
+  portalCapability: vi.fn(async () => ({ port: 1, token: 'fixture' })),
 }));
 
 async function profile() {
@@ -29,6 +33,62 @@ async function profile() {
   });
   return { dir, workspace, store, open };
 }
+
+it('binds Start once to the original scene, connection and unchanged queued draft', async () => {
+  const { dir, store } = await profile();
+  const scene = crypto.randomUUID();
+  const item_id = 'work_' + crypto.randomUUID();
+  const request_id = 'after-prior';
+  const draft = workDraftLink('Run', item_id, { kind: 'run', value: request_id });
+  const proxy = { submissions: new Map() } as ChatProxy;
+  const handlers = new Map<string, unknown>();
+  const registrations: { workStart?: unknown }[] = [];
+  try {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+      const body = JSON.parse(String(options.body));
+      if (body.action === 'beginChat') registrations.push(body);
+      return Response.json({ id: crypto.randomUUID() });
+    });
+    registerPermissionIpc(
+      (name, fn) => { handlers.set(name, fn); },
+      (fn) => fn(),
+      store,
+      () => ({ pid: 1, endpoint: store.connection!.endpoint, directory: dir }),
+      proxy,
+      { currentScene: () => scene, pick: async () => undefined },
+    );
+    const prepare = handlers.get('beings:prepare-work-start') as NonNullable<DesktopAPI['prepareWorkStart']>;
+    const send = async (ticket?: string, text = draft, target: string = scene, legacy = false) => {
+      if (!legacy)
+        vi.mocked(portalCapability).mockResolvedValueOnce({ port: 1, token: 'fixture', workStart: true });
+      const live = await proxy.onSubmission!(
+        store.connection!, target, text, new AbortController().signal, undefined, undefined, ticket,
+      );
+      expect(live).toBeDefined();
+      live!.close();
+      return registrations.pop()!.workStart;
+    };
+    expect(await prepare('other', draft)).toBeUndefined();
+    const ticket = await prepare(scene, draft);
+    vi.advanceTimersByTime(TOOL_APPROVAL_TIMEOUT_MS * 2);
+    expect(await send(ticket)).toEqual({ item_id, request_id });
+    expect(await send(ticket)).toBeUndefined();
+    expect(await send()).toBeUndefined();
+    const edited = await prepare(scene, draft);
+    expect(await send(edited, draft + ' edited')).toBeUndefined();
+    expect(await send(edited)).toBeUndefined();
+    expect(await send(await prepare(scene, draft), draft, 'other')).toBeUndefined();
+    expect(await send(await prepare(scene, draft), draft, scene, true)).toBeUndefined();
+    const previous = await prepare(scene, draft);
+    await store.save({ ...store.settings, connectionLink: 'https://example.test/other/?token=fixture' });
+    expect(await send(previous)).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 it('keeps the live command stop visible when saving fails', async () => {
   const { dir, workspace, store, open } = await profile();

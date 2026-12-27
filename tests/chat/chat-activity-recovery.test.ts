@@ -1691,6 +1691,25 @@ it('delivers an addressed callback after the dispatch reply without another user
   } finally { f.runtime.dispose(); }
 });
 
+it.each(['callback', 'beating'])('waits for %s to finish before sending a Work start on its own stream', async origin => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
+  const f = await fixture();
+  try {
+    const active = { stream_id: 'autonomous', origin, scene_id: null, finished: false, next_seq: 1, events: [] };
+    f.setActive(active);
+    await f.runtime.send('start', [], { workStart: 'clicked' });
+    await vi.advanceTimersByTimeAsync(10020);
+    expect(f.posts).toHaveLength(0);
+    f.setActive({ ...active, finished: true, next_seq: 2, events: [
+      { seq: 1, event: 'message_stop', data: { scene_id: null } },
+    ] });
+    await vi.advanceTimersByTimeAsync(10020);
+    expect(f.posts).toHaveLength(1);
+    const request = f.fetcher.mock.calls.find(([url]) => new URL(url).pathname === '/api/chat/stream');
+    expect(new Headers(request?.[1]?.headers).get('X-Portal-Work-Start')).toBe('clicked');
+  } finally { f.runtime.dispose(); }
+});
+
 it.each(['callback', 'beating'])('discovers SBS %s while idle, lets a room interrupt it, and routes its continuation back to that room', async origin => {
   const f = await fixture();
   try {

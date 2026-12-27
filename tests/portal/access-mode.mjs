@@ -25,6 +25,36 @@ export async function verifyAccessMode({
   const full = () => page.locator('input[name=access-mode][value=full]');
   const current = () => page.evaluate(() => window.beings.accessMode());
   const close = () => page.locator('#close-client-settings').click();
+  const silent = async (name, args, meta, expectedError) => {
+    const before = promptCount();
+    const result = await Promise.race([
+      call('', name, args, meta),
+      card().waitFor().then(async () => assert.fail('Unexpected approval for ' + name + '\n' + await card().innerText())),
+    ]);
+    if (expectedError) {
+      assert.ok(result.result?.isError, JSON.stringify(result));
+      assert.match(JSON.stringify(result.result), expectedError);
+    } else assert.ok(result.result && !result.result.isError, JSON.stringify(result));
+    assert.equal(promptCount(), before);
+    return result.result;
+  };
+  const checkFullMessages = async () => {
+    for (const target of [source, path.join(workspace, 'another.txt')]) {
+      await chat.step(page, 'Read ' + target, async ({ scene_id }) => {
+        const meta = { scene_id };
+        const read = await silent('portal_file_read', { path: target }, meta);
+        assert.match(JSON.stringify(read.content), /only-this/);
+        await silent('portal_file_list', { path: path.dirname(target) }, meta);
+      });
+    }
+    await chat.step(page, 'Check the current goals', async ({ scene_id }) => {
+      await silent('portal_work', { operation: 'goal.list' }, { scene_id });
+    });
+    await chat.step(page, 'Run in the workspace', async ({ scene_id }) => {
+      await silent('portal_exec', { command: 'echo approved' }, { scene_id });
+    });
+    console.log('PASS full access accepts consecutive messages with only the active scene');
+  };
   assert.equal((await current()).full, false);
   if (process.argv.includes('--access-layout')) {
     const restore = page.locator('[data-access=restore]');
@@ -83,9 +113,127 @@ export async function verifyAccessMode({
   await mkdir(folder);
   const source = path.join(folder, 'read.txt');
   await writeFile(source, 'only-this');
+  await writeFile(path.join(workspace, 'another.txt'), 'only-this');
   const nested = path.join(folder, 'child');
   await mkdir(nested);
+  if (process.argv.includes('--task-directory') || process.argv.includes('--pending-access')) {
+    const parent = path.join(workspace, 'project');
+    const child = path.join(parent, 'src', 'nested');
+    const sibling = path.join(workspace, 'project-other');
+    await mkdir(child, { recursive: true });
+    await mkdir(sibling);
+    const file = path.join(child, 'notes.txt');
+    await writeFile(file, 'task document');
+    const list = (directory, meta) => call('', 'portal_file_list', { path: directory }, meta);
+    const answer = async (request, action) => {
+      await Promise.race([card().waitFor(), request.then(result => assert.fail(JSON.stringify(result)))]);
+      await card().locator('[data-approval-action=' + action + ']').click();
+      await card().waitFor({ state: 'hidden' });
+      return request;
+    };
+    await chat.step(page, 'Read this project', async ({ scene_id }) => {
+      const meta = { scene_id };
+      const before = promptCount();
+      const first = list(parent, meta);
+      await card().getByRole('button', { name: '此任务内允许', exact: true }).waitFor();
+      const queued = list(parent, meta);
+      const result = await answer(first, 'allow');
+      assert.ok(result.result && !result.result.isError, JSON.stringify(result));
+      const listed = await queued;
+      assert.ok(listed.result && !listed.result.isError, JSON.stringify(listed));
+      const read = await silent('portal_file_read', { path: file }, meta);
+      assert.match(JSON.stringify(read.content), /task document/);
+      const output = path.join(child, 'result.txt');
+      await silent('portal_file_write', { path: output, content: 'checked', create_only: true }, meta);
+      assert.equal(await readFile(output, 'utf8'), 'checked');
+      await silent('portal_exec', { command: 'echo checked', workdir: child }, meta);
+      assert.equal(promptCount() - before, 1);
+      assert((await answer(list(sibling, meta), 'deny')).result.isError);
+    });
+    await chat.step(page, 'New task', async ({ scene_id }) => {
+      assert((await answer(list(parent, { scene_id }), 'deny')).result.isError);
+    });
+    console.log('PASS one task decision covers queued and nested operations, excluding siblings and later messages');
+    const saveDirectory = async meta => {
+      const pending = list(parent, meta);
+      for (const action of ['allow-options', 'review-always', 'always'])
+        await card().locator('[data-approval-action=' + action + ']').click();
+      await card().waitFor({ state: 'hidden' });
+      const result = await pending;
+      assert.ok(result.result && !result.result.isError, JSON.stringify(result));
+    };
+    const revokeDirectory = async () => {
+      const grants = await page.evaluate(async () => (await window.beings.localFilePermissions()).workGrants);
+      assert.equal(grants.length, 1);
+      await page.evaluate(id => window.beings.revokeWorkGrant(id), grants[0].id);
+    };
+    await chat.step(page, 'Save this directory', ({ scene_id }) => saveDirectory({ scene_id }));
+    await chat.step(page, 'Use an already approved directory', async ({ scene_id }) => {
+      const meta = { scene_id };
+      const before = promptCount();
+      const pending = list(parent, meta);
+      await card().getByText('允许此任务使用已授权的目录吗？').waitFor();
+      const result = await answer(pending, 'allow');
+      assert.ok(result.result && !result.result.isError, JSON.stringify(result));
+      await silent('portal_file_list', { path: parent }, meta);
+      await silent('portal_file_read', { path: file }, meta);
+      const copy = path.join(parent, 'copy.txt');
+      await silent('portal_file_copy', { path: file, destination: copy }, meta);
+      assert.equal(await readFile(copy, 'utf8'), 'task document');
+      assert.equal(promptCount() - before, 1);
+      const denyCopy = async destination => {
+        const pending = call('', 'portal_file_copy', { path: file, destination }, meta);
+        assert((await answer(pending, 'deny')).result.isError);
+        await assert.rejects(readFile(destination), { code: 'ENOENT' });
+      };
+      await denyCopy(path.join(sibling, 'outside.txt'));
+      await revokeDirectory();
+      await denyCopy(path.join(child, 'revoked.txt'));
+      assert((await answer(list(child, meta), 'deny')).result.isError);
+    });
+    console.log('PASS saved directory review covers child reads and in-scope copies until revocation');
+    await chat.step(page, 'Approve the parent after revoking a saved folder', async ({ scene_id }) => {
+      const meta = { scene_id };
+      await saveDirectory(meta);
+      await revokeDirectory();
+      const approved = await answer(list(workspace, meta), 'allow');
+      assert.ok(approved.result && !approved.result.isError, JSON.stringify(approved));
+      const destination = path.join(child, 'after-revocation.txt');
+      await silent('portal_file_copy', { path: file, destination }, meta);
+      assert.equal(await readFile(destination, 'utf8'), 'task document');
+    });
+    console.log('PASS a revoked child grant does not mask a newly approved parent');
+    if (!process.argv.includes('--pending-access')) return;
+  }
   if (process.argv.includes('--pending-access')) {
+    await chat.step(page, 'Decline this request before switching modes', async ({ scene_id }) => {
+      const create = () => call('', 'portal_work', {
+        operation: 'goal.create', input: { title: 'Declined goal', status: 'active' },
+      }, { scene_id });
+      const pending = create();
+      await card().locator('[data-approval-action=deny]').click();
+      await card().waitFor({ state: 'hidden' });
+      assert((await pending).result.isError);
+      await open();
+      await full().click();
+      await risk().locator('[data-access=enable]').click();
+      await full().and(page.locator(':checked')).waitFor();
+      await close();
+      const before = promptCount();
+      assert((await create()).result.isError);
+      assert.equal(promptCount(), before);
+    });
+    await page.locator('[data-access=restore]').click();
+    await page.locator('[data-access=restore]').waitFor({ state: 'hidden' });
+    assert.equal((await current()).full, false);
+    console.log('PASS a source refusal survives a mode change in the same message');
+    await chat.step(page, 'Save access to the workspace', async ({ scene_id }) => {
+      const pending = call('', 'portal_file_list', { path: workspace }, { scene_id });
+      for (const action of ['allow-options', 'review-always', 'always'])
+        await card().locator('[data-approval-action=' + action + ']').click();
+      const result = await pending;
+      assert.ok(result.result && !result.result.isError, JSON.stringify(result));
+    });
     const reviewAfterUpgrade = async (allow) => chat.step(page, 'Read the file', async (meta) => {
       const pending = call('', 'portal_file_read', {path:source}, meta);
       await Promise.race([card().waitFor(),pending.then(r=>assert.fail(JSON.stringify(r)))]);
@@ -113,49 +261,45 @@ export async function verifyAccessMode({
       assert.match(JSON.stringify(result.result.content),/only-this/);
     });
     console.log('PASS pending approval remains actionable after elevation, next submission uses full access');
-    await chat.step(page, 'List Work goals without a submission ID', async (meta) => {
-      const list = call('', 'portal_work', { operation: 'goal.list' }, { scene_id: meta.scene_id });
-      await Promise.race([card().waitFor(), list.then(r => assert.fail(JSON.stringify(r)))]);
-      const text = await card().innerText();
-      assert.match(text, /允许此任务按现有权限继续吗/);
-      assert.match(text, /完全访问已开启/);
-      await card().locator('[data-approval-action=deny]').click();
-      assert((await list).result.isError);
-    });
-    console.log('PASS missing Work source still prompts before a read under full access');
+    await checkFullMessages();
     await chat.step(page, 'Manage these files and update Work', async meta => {
-      const silent = async (name, args) => {
-        const result = await Promise.race([
-          call('', name, args, meta),
-          card().waitFor().then(() => assert.fail('Unexpected approval for ' + name)),
-        ]);
-        assert.ok(result.result && !result.result.isError, JSON.stringify(result));
-        return result.result;
-      };
       const folder = path.join(workspace, 'managed');
       const destination = path.join(folder, 'moved.txt');
       const original = path.join(workspace, 'original.txt');
       await writeFile(original, 'contents');
-      await silent('portal_file_manage', { action: 'mkdir', path: folder });
-      await silent('portal_file_manage', { action: 'move', path: original, destination });
+      await silent('portal_file_manage', { action: 'mkdir', path: folder }, meta);
+      await silent('portal_file_manage', { action: 'move', path: original, destination }, meta);
       assert.equal(await readFile(destination, 'utf8'), 'contents');
       const calls = [];
       await app().evaluate(({ shell }) => {
         globalThis.trashPaths = [];
         shell.trashItem = async target => { globalThis.trashPaths.push(target); };
       });
-      await silent('portal_file_manage', { action: 'trash', path: destination });
+      await silent('portal_file_manage', { action: 'trash', path: destination }, meta);
       calls.push(...await app().evaluate(() => globalThis.trashPaths));
       assert.equal(calls.length, 1);
       assert.equal(await readFile(calls[0], 'utf8'), 'contents');
       const work = async (operation, input) =>
-        JSON.parse((await silent('portal_work', { operation, input })).content[0].text);
+        JSON.parse((await silent('portal_work', { operation, input }, meta)).content[0].text);
       const created = await work('task.create', { title: 'First task' });
       await work('task.update', { item_id: created.id, title: 'Renamed' });
       await work('task.note', { item_id: created.id, value: 'Ready' });
       assert.match(JSON.stringify(await work('task.get', { item_id: created.id })), /Renamed/);
     });
     console.log('PASS verified full access mkdir, move, trash handler and Work writes without approval');
+    page = await restart();
+    await page.locator('[data-access=restore]').waitFor();
+    await checkFullMessages();
+    await page.locator('[data-access=restore]').click();
+    await page.getByText(/已恢复标准访问/).waitFor();
+    await page.keyboard.press('Escape');
+    await chat.step(page, 'Check saved directory after downgrade', async ({ scene_id }) => {
+      const pending = call('', 'portal_file_list', { path: workspace }, { scene_id });
+      await card().getByText('允许此任务使用已授权的目录吗？').waitFor();
+      await card().locator('[data-approval-action=deny]').click();
+      assert((await pending).result.isError);
+    });
+    console.log('PASS full access persists across restart and saved directory review returns only in standard mode');
     return;
   }
   const setRule = async (selected, rule) => {
@@ -430,13 +574,101 @@ export async function verifyAccessMode({
     const response = await fetch('beings://desktop/api/work/items', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': settings.endpoint },
-      body: JSON.stringify({ title: 'Build from Work', description: directory }),
+      body: JSON.stringify({ title: '构建示例_模块', description: directory }),
     });
     if (!response.ok) throw Error(await response.text());
     return response.json();
   }, folder);
   assert.ok(todo.id && !todo.sourceSceneId);
   const start = 'Start [@' + todo.title + '](beings://work/' + todo.id + '#run=initial)';
+  if (process.argv.includes('--work-start')) {
+    await page.locator('#rail-work-trigger').click();
+    const expand = page.getByRole('button', { name: '展开事项侧栏', exact: true });
+    const tasks = page.getByRole('button', { name: '全部任务', exact: true });
+    await tasks.or(expand).first().waitFor();
+    if (!await tasks.isVisible()) await expand.click();
+    await tasks.click();
+    await page.locator('[data-work-item="' + todo.id + '"]').first().click();
+    await page.getByRole('button', { name: '让 Being 安排执行', exact: true }).click();
+    await page.locator('#chat-frame #input').filter({ hasText: todo.title }).waitFor();
+    const submit = () => Promise.all([
+      page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/chat/stream')),
+      process.argv.includes('--generated-request')
+        ? page.locator('#chat-frame #input').press('Enter')
+        : page.getByRole('button', { name: '发送消息', exact: true }).click(),
+    ]);
+    const submitted = await chat.step(page, submit, async ({ scene_id }, message) => {
+      assert.ok(message.includes('#run=initial'));
+      const manual = { scene_id };
+      await silent('portal_work', { operation: 'task.get', id: todo.id }, manual);
+      if (process.argv.includes('--generated-request')) {
+        await silent('portal_work', { operation: 'run.executors' }, manual);
+        await silent('portal_work', { operation: 'run.models', input: { executor: 'internal' } }, manual);
+        for (const args of [
+          { operation: 'run.start', input: { item_id: todo.id, scene_id: crypto.randomUUID() } },
+          { operation: 'run.start', input: { item_id: todo.id, dispatch_id: crypto.randomUUID() } },
+          { operation: 'run.start', input: { item_id: todo.id, request_id: 'bad key' } },
+          { operation: 'task.get', id: 'work_' + crypto.randomUUID() },
+          { operation: 'task.delete', input: { item_id: todo.id } },
+        ]) await silent('portal_work', args, manual, /Outside the selected Work start/);
+        const launch = () => silent('portal_work', {
+          operation: 'run.start',
+          input_json: JSON.stringify({
+            item_id: todo.id,
+            executor: 'internal',
+            instruction: 'Report readiness without running any commands.',
+            request_id: crypto.randomUUID(),
+          }),
+        }, manual);
+        const first = JSON.parse((await launch()).content[0].text);
+        assert.ok(first.task_id, JSON.stringify(first));
+        const retry = JSON.parse((await launch()).content[0].text);
+        assert.equal(retry.task_id, first.task_id);
+        const status = await silent('portal_work', {
+          operation: 'run.status', input: { item_id: todo.id, request_id: crypto.randomUUID() },
+        }, manual);
+        const receipt = JSON.parse(status.content[0].text);
+        assert.equal(receipt.request_id, 'initial');
+        assert.equal(receipt.task_id, first.task_id);
+        console.log('PASS internal run, retry and status use the clicked request despite generated IDs');
+        return message;
+      }
+      await silent('portal_work', { operation: 'run.executors' }, manual);
+      await silent('portal_work', { operation: 'run.status', input: JSON.stringify({ item_id: todo.id }) }, manual);
+      const dispatch = (request_id) => call('', 'portal_work', {
+        operation: 'run.start',
+        input: { item_id: todo.id, scene_id, request_id, executor: 'codex' },
+      }, manual);
+      const denyOperation = async (pending) => {
+        await card().waitFor();
+        assert.doesNotMatch(await card().innerText(), /允许此任务按现有权限继续吗/);
+        await card().locator('[data-approval-action=deny]').click();
+        assert.match(JSON.stringify(await pending), /denied by user/i);
+      };
+      await denyOperation(call('', 'portal_work', {
+        operation: 'run.models', input: { executor: 'codex' },
+      }, manual));
+      await denyOperation(dispatch('initial'));
+      const afterDenial = promptCount();
+      assert.match(JSON.stringify(await dispatch(crypto.randomUUID())), /denied by user/i);
+      assert.equal(promptCount(), afterDenial);
+      const read = call('', 'portal_file_read', { path: document }, manual);
+      await card().getByText('允许此任务按现有权限继续吗？').waitFor();
+      await card().locator('[data-approval-action=deny]').click();
+      assert.match(JSON.stringify(await read), /Chat source not confirmed/);
+      const retry = await call('', 'portal_work', { operation: 'task.get', id: todo.id }, manual);
+      assert.match(JSON.stringify(retry), /Chat source not confirmed/);
+      return message;
+    });
+    await chat.step(page, submitted, async ({ scene_id }) => {
+      const pasted = call('', 'portal_work', { operation: 'task.get', id: todo.id }, { scene_id });
+      await card().getByText('允许此任务按现有权限继续吗？').waitFor();
+      await card().locator('[data-approval-action=deny]').click();
+      assert.match(JSON.stringify(await pasted), /Chat source not confirmed/);
+    });
+    console.log('PASS pasted draft still needs source confirmation');
+    return;
+  }
   await chat.step(page, start, async (meta) => {
     const before = promptCount();
     await allowed('portal_work', { operation: 'task.get', id: todo.id }, meta);
@@ -917,25 +1149,7 @@ export async function verifyAccessMode({
   await risk().locator('[data-access=enable]').click();
   await page.locator('input[name=access-mode][value=full]:checked').waitFor();
   await close();
-  await chat.step(page, 'Check the current message', async ({ scene_id }) => {
-    const read = () => call('', 'portal_file_read', { path: source }, { scene_id });
-    const pending = read();
-    await card().getByText('允许此任务按现有权限继续吗？').waitFor();
-    assert.equal(await card().locator('select').count(), 0);
-    await card().locator('[data-approval-action=allow]').click();
-    const first = await pending;
-    assert.ok(first.result && !first.result.isError, JSON.stringify(first));
-    const again = await read();
-    assert.ok(again.result && !again.result.isError, JSON.stringify(again));
-  });
-  await chat.step(page, 'Check a different message', async ({ scene_id }) => {
-    const pending = call('', 'portal_file_read', { path: source }, { scene_id });
-    await card().getByText('允许此任务按现有权限继续吗？').waitFor();
-    await card().locator('[data-approval-action=deny]').click();
-    const denied = await pending;
-    assert.ok(denied.error || denied.result?.isError, JSON.stringify(denied));
-  });
-  console.log('PASS source review shared for one message, denied on the next');
+  await checkFullMessages();
   const protectedFolder = path.join(folder, 'limited');
   const oldPath = path.join(directory, 'old-location');
   await mkdir(oldPath);

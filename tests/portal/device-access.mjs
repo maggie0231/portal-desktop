@@ -530,7 +530,6 @@ export async function verifyDevices({
   const capture = ['屏幕捕获', '鼠标与键盘控制', '麦克风', '摄像头'];
   for (const label of [
     ...capture,
-    '日历',
     '通讯录',
     '邮件',
     '提醒事项',
@@ -548,7 +547,8 @@ export async function verifyDevices({
   assert(!(await list()).includes('portal_screenshot'));
   assert((await list()).includes('portal_microphone'));
   assert((await list()).includes('portal_camera'));
-  await change('日历');
+  assert.equal(await toggle('日历').count(), 0);
+  await change('提醒事项');
   if (process.platform === 'darwin')
     await panel.getByText(/系统(允许读写|未允许读取|已限制|状态尚未确认)/).waitFor();
   else if (process.platform === 'win32')
@@ -695,12 +695,12 @@ export async function verifyDevices({
   assert.deepEqual(await clipboard(), { text: 'fixture', writes: [], reads: 0 });
   await page.evaluate(() => window.beings.copyText('manual copy'));
   assert.deepEqual(await clipboard(), { text: 'manual copy', writes: ['manual copy'], reads: 0 });
-  assert((await list()).includes('portal_pick_calendar_file'));
+  assert((await list()).includes('portal_pick_reminders_file'));
   const name = 'picked.ics';
   const chosen = path.join(directory, name);
   await writeFile(
     chosen,
-    'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Private calendar fixture\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n',
+    'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nSUMMARY:Private reminder fixture\r\nEND:VTODO\r\nEND:VCALENDAR\r\n',
   );
   await application.evaluate(({ dialog }, file) => {
     globalThis.picks = [];
@@ -711,14 +711,14 @@ export async function verifyDevices({
         : { canceled: false, filePaths: [file] };
     };
   }, chosen);
-  const pick = (ok, error) => review('portal_pick_calendar_file', { source: 'calendar' }, ok, error);
+  const pick = (ok, error) => review('portal_pick_reminders_file', { source: 'reminders' }, ok, error);
   assert.match(JSON.stringify(await pick(false, false)), /skipped/);
   assert.deepEqual(await application.evaluate(() => globalThis.picks), []);
   assert.match(JSON.stringify(await pick(true, false)), /skipped/);
   assert.equal(await page.locator('#pending-files .pending-file').count(), 0);
   const receipt = await pick(true, false);
   assert.deepEqual(await application.evaluate(() => globalThis.picks), [['ics'], ['ics']]);
-  assert.doesNotMatch(JSON.stringify(receipt), /picked|Private calendar fixture|BEGIN:VEVENT/);
+  assert.doesNotMatch(JSON.stringify(receipt), /picked|Private reminder fixture|BEGIN:VTODO/);
   await page.locator('#pending-files .pending-file-content[title^="picked.ics"]').waitFor();
   await input.click();
   await input.evaluate((el) => {
@@ -731,8 +731,8 @@ export async function verifyDevices({
   assert.equal(await page.locator('#tool-approval-dialog[open]').count(), 0);
   await page.screenshot({ path: 'test-results/system-draft.png' });
   const grantRequest = (permissionOnly, run) =>
-    chat.step(page, permissionOnly ? '仅设置日历文件权限' : '加入手选的日历文件', async (meta) => {
-      const result = call('', 'portal_pick_calendar_file', { source: 'calendar', permissionOnly }, meta);
+    chat.step(page, permissionOnly ? '仅设置提醒事项文件权限' : '加入手选的提醒事项文件', async (meta) => {
+      const result = call('', 'portal_pick_reminders_file', { source: 'reminders', permissionOnly }, meta);
       const dialog = page.locator('#tool-approval-dialog[open]');
       await Promise.race([
         dialog.waitFor(),
@@ -758,8 +758,8 @@ export async function verifyDevices({
   });
   assert.match(setOnly, /Permission preference saved/);
   assert.equal((await policy()).appGrants[0].rule, 'deny');
-  await chat.step(page, '已禁止日历文件', async (meta) => {
-    const result = await call('', 'portal_pick_calendar_file', { source: 'calendar' }, meta);
+  await chat.step(page, '已禁止提醒事项文件', async (meta) => {
+    const result = await call('', 'portal_pick_reminders_file', { source: 'reminders' }, meta);
     assert.match(JSON.stringify(result), /skipped/);
   });
   assert.equal(await application.evaluate(() => globalThis.picks.length), 2);
@@ -779,22 +779,22 @@ export async function verifyDevices({
   const grants = (await policy()).appGrants;
   assert.equal(grants.length, 1);
   assert.equal(grants[0].rule, 'allow');
-  assert.doesNotMatch(JSON.stringify(grants), /picked|Private calendar fixture|BEGIN:VEVENT/);
+  assert.doesNotMatch(JSON.stringify(grants), /picked|Private reminder fixture|BEGIN:VTODO/);
   await restart();
   assert.deepEqual((await policy()).appGrants, grants);
   await page.locator('#options-trigger').click();
   await clickWhenPointerReady(page, page.locator('#client-settings-button'));
   await page.locator('#settings-tab-permissions').click();
-  const manage = panel.getByRole('button', { name: '日历管理权限' });
+  const manage = panel.getByRole('button', { name: '提醒事项管理权限' });
   await manage.waitFor();
-  await change('日历');
+  await change('提醒事项');
   assert.equal(await manage.count(), 0);
   assert.deepEqual((await policy()).appGrants, grants);
-  await change('日历');
+  await change('提醒事项');
   await manage.click();
   const grantPanel = panel
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: /日历 ·/ }) })
+    .filter({ has: page.getByRole('heading', { name: /提醒事项 ·/ }) })
     .last();
   await grantPanel.getByRole('button', { name: '管理', exact: true }).click();
   await grantPanel.getByRole('combobox').selectOption('ask');
@@ -824,6 +824,6 @@ export async function verifyDevices({
   await page.locator('#pending-files .pending-file-open[aria-label*="selected.png"]').waitFor();
   if (process.platform === 'win32') await verifyRecordings({ page, application, chat, call });
   console.log(
-    'PASS device settings, restart, blocked website, revoked approval, manual copy/paste, calendar picker and retired tools',
+    'PASS device settings, restart, blocked website, revoked approval, manual copy/paste, reminder picker and retired tools',
   );
 }

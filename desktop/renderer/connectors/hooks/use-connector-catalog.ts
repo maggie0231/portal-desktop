@@ -10,7 +10,7 @@ import type { AppModel } from '../../app/models/app';
 import type { LocalKit } from '../../../shared/host/tools';
 import { publicErrorMessage } from '../../../shared/errors';
 import { useModel } from '../../shared/hooks/use-model';
-import { localKitFor, localSourceId } from '../models/catalog';
+import { loadConnectorCatalog, localKitFor, localSourceId } from '../models/catalog';
 
 export function useConnectorCatalog(
   model: AppModel,
@@ -80,30 +80,11 @@ export function useConnectorCatalog(
         setInstallations([]);
         return;
       }
-      const [kits, installed] = await Promise.all([
-        (async () => {
-          const result = await api.catalog(search ? { q: search } : {});
-          const items = [...result.items];
-          let after = result.next_after;
-          while (after && request === catalogRequest.current) {
-            const next = await api.catalog({ q: search, after });
-            items.push(...next.items);
-            after = next.next_after;
-          }
-          return { ...result, items };
-        })(),
-        (async () => {
-          const result = await api.installations();
-          const items = [...result.items];
-          let after = result.next_after;
-          while (after && request === catalogRequest.current) {
-            const next = await api.installations(after);
-            items.push(...next.items);
-            after = next.next_after;
-          }
-          return items;
-        })(),
-      ]);
+      const [kits, installed] = await loadConnectorCatalog(
+        api,
+        search,
+        () => request === catalogRequest.current,
+      );
       if (request !== catalogRequest.current) return;
       installationsRef.current = installed;
       const current = page.current;

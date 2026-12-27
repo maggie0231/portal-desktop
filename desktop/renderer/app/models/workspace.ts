@@ -165,7 +165,7 @@ export class WorkspaceModel extends Store {
       this.changed();
     }
   }
-  compose(draft?: { text: string; sceneId: string; append?: boolean }) {
+  compose(draft?: { text: string; sceneId: string; append?: boolean; workStart?: string }) {
     if (this.draftRequest) return;
     const scene = draft
       ? null
@@ -199,6 +199,7 @@ export class WorkspaceModel extends Store {
       ...(draft && {
         sceneId: draft.sceneId,
         reference: false,
+        ...(draft.workStart && { workStart: draft.workStart }),
         ...(draft.append && { append: true }),
       }),
       expiresAt: Date.now() + 2500,

@@ -28,6 +28,7 @@ import { PluginCard } from '../../plugins/page';
 import { useManagerFocus } from '../../plugins/dsh/use-manager-focus';
 import { useModel } from '../../shared/hooks/use-model';
 import { ConnectorSettings } from '../../connectors/components/connectors';
+import type { ConnectorAccountTarget } from '../../connectors/models/catalog';
 import { WorkAgentSettings } from '../../work/sessions/agent-settings';
 import { AppearanceSettings } from './appearance-settings';
 import { GeneralSettings } from './general-settings';
@@ -76,6 +77,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     : settingsTabs;
   const route = app.settingsRoute;
   const [connectorDetail, setConnectorDetail] = useState<SettingsDetail | null>(null);
+  const [calendarTarget, setCalendarTarget] = useState<ConnectorAccountTarget>();
   const [modelDetail, setModelDetail] = useState<SettingsDetail | null>(null);
   const [generalDetail, setGeneralDetail] = useState<'notifications' | null>(null);
   const [executor, setExecutor] = useState('internal');
@@ -163,7 +165,8 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     route === 'portal' && app.settingsOpen && app.connectionSettingsSection === 'portal';
   useEffect(() => {
     if (!open || activeTab !== 'apps') setConnectorDetail(null);
-  }, [open, activeTab]);
+    if (!open || route !== 'cloud-apps') setCalendarTarget(undefined);
+  }, [open, activeTab, route]);
   useLayoutEffect(() => {
     if (open && !tabQuery)
       document
@@ -424,7 +427,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               <button
                 className="settings-page-back"
                 aria-label={
-                  runtime && !connectorDetail
+                  runtime && (!connectorDetail || calendarTarget)
                     ? t('backToLabel', {
                         label: settingsTabs.find((item) => item.id === 'permissions')?.label,
                       })
@@ -435,7 +438,13 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                         })
                 }
                 disabled={busy}
-                onClick={detailId ? backToPlugins : detail?.back}
+                onClick={
+                  detailId
+                    ? backToPlugins
+                    : calendarTarget
+                      ? () => app.openLocalPermissions()
+                      : detail?.back
+                }
               >
                 <Icon name="chevron-left-20" />
               </button>
@@ -607,6 +616,10 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               {open && activeTab === 'permissions' && (
                 <LocalPermissions
                   app={app}
+                  onManageCalendar={(target) => {
+                    setCalendarTarget(target);
+                    app.openPermissionApps('cloud-apps');
+                  }}
                   key={JSON.stringify([
                     app.snapshot?.settings.endpoint,
                     app.snapshot?.settings.being,
@@ -693,6 +706,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               {open && activeTab === 'apps' && (
                 <ConnectorSettings
                   model={app}
+                  initialAccount={runtime === 'cloud' ? calendarTarget : undefined}
                   onDetailChange={setConnectorDetail}
                   initialRuntime={runtime}
                 />
