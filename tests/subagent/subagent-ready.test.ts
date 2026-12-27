@@ -6,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 vi.mock('electron', async () => ({ app: new (await import('node:events')).EventEmitter() }));
 import { app } from 'electron';
+import {publicSceneTasks} from '../../desktop/main/subagent/tasks';
 import { registerChatIpc } from '../../desktop/main/chat/ipc';
 import { readSubagentState } from '../../desktop/main/portal/status';
 
@@ -48,7 +49,7 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
     await writeFile(path.join(directory,'.portal-ready.json'), JSON.stringify({pid:42,nonce:'launch'}));
     await writeFile(path.join(directory,'.portal-subagent-status.json'), JSON.stringify(status));
     const ipc = registerChatIpc({directory, portal, handle:vi.fn(), proxy:{}, onSubagentAvailable, onSubagentFinished,
-      store:{connection:{endpoint:'https://example.test/being'},settings:{}},
+      store:{connection:{endpoint:'https://example.test/being',token:'test-token',relaySecret:'test-token'},settings:{}},
       window:()=>({
         isDestroyed:()=>false,
         webContents:{ send, isDestroyed:()=>false, mainFrame:{isDestroyed:()=>false, detached:false} },
@@ -98,4 +99,10 @@ it('matches the default per-Being state directory and accepts only explicit exte
     await writeFile(config, '[subagent]\nstate_dir='+JSON.stringify(external)+'\n');
     expect((await readSubagentState(directory,42,config,endpoint))?.state_dir).toBe(external);
   } finally { await rm(directory,{recursive:true,force:true}); }
+});
+
+it('isolates scoped task records when the account changes on the same endpoint',()=>{
+  const tasks=['owner','other'].map(permission_subject=>({task_id:permission_subject,status:'running',created_ms:1,permission_subject}));
+  expect(publicSceneTasks({tasks},new Set(),[],'owner').map(row=>row.id)).toEqual(['owner']);
+  expect(publicSceneTasks({tasks},new Set(),[],'other').map(row=>row.id)).toEqual(['other']);
 });

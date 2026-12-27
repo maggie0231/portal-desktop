@@ -32,7 +32,11 @@ See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questi
 
 Start Portal and type `/computer use` in desktop chat for instructions. Try `/computer use Tell me the title of the current Chrome tab.` Use `/subagent /computer use` followed by a task to delegate to the built-in Pi executor.
 
-Keep the originating conversation open. Portal’s Ask every time setting prompts for window access and actions. Full access skips Portal approvals. On macOS, Portal runs the native driver. In Being → Settings → Portal, check Accessibility for app control and Screen Recording for screenshots and preview. Both permissions belong to Being.
+Standard access permits ordinary reads and writes in the active workspace. Approvals cover a resource and a level of access. Choose Allow for task to cover the current task, Ask every time to share access within one request, or Always allow to save it for this account and Being. Manage saved grants in Portal settings.
+
+Full access releases valid pending Portal requests and applies to built-in Pi until you switch back. Explicit blocks, the execution switch, OS permissions and external AI executor policies still apply.
+
+Keep the originating conversation open. Standard access asks when you use a new app or move from viewing to controlling it. Switching windows within the same grant needs no further approval. On macOS, Portal runs the native driver. In Being → Settings → Portal, check Accessibility for app control and Screen Recording for screenshots and preview. Both permissions belong to Being.
 
 With Screen Recording access, the selected window appears live at the top right of the chat on your Mac. The live feed stays on your device. A separate pointer marks actions. The preview leaves Being at its normal window level. Choose View app to switch to the shared window. By default, observations and actions also share individual screenshots with the model. Ask for controls only to skip sending screenshots while keeping the local preview. Enter passwords and codes yourself in the app. For cloud computer tasks, use `/cloud`. See [Portal Computer and permissions (Chinese)](docs/portal-computer-use.md).
 

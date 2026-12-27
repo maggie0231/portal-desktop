@@ -1,6 +1,13 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  accessResource: { en: 'Allow access to {target}?', zh: '允许访问「{target}」吗？' },
+  upgradeResource: { en: 'Allow more access to {target}?', zh: '允许提升「{target}」的权限吗？' },
+  operationBlocked: {
+    en: 'Access denied. The operation was not performed.',
+    zh: '访问已被拒绝，操作未执行。',
+  },
+  runningApplications: { en: 'Running applications', zh: '正在运行的应用' },
   computerControl: { en: 'Use this computer', zh: '本机操作' },
   computerBatchRead: {
     en: 'Allow Being to read the listed windows in one batch? Review all steps in the details.',

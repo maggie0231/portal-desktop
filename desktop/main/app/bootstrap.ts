@@ -526,8 +526,37 @@ export function createDesktopApplication(options: DesktopOptions) {
         ),
       );
     };
+    workNetwork.onAccessTaskEnded = (endpoint, id) => {
+      if (endpoint === store.connection?.endpoint) commands.access.endTask(id);
+    };
     workNetwork.permissionMode = () => permissionMode(store.settings.permissionMode);
-    workNetwork.confirmCommand = (title, detail, signal, livePermissionMode, sceneId) => {
+    const workAccess = (signal: AbortSignal, sceneId?: string) => ({
+      signal,
+      sceneId,
+      turn:
+        sceneId && store.connection
+          ? proxy.computerTurn(store.connection.endpoint, sceneId)
+          : undefined,
+    });
+    workNetwork.authorizeDirectory = async (file, signal, sceneId) => {
+      await commands.access.file(file, 'write', workAccess(signal, sceneId));
+      return true;
+    };
+    workNetwork.confirmCommand = async (
+      title,
+      detail,
+      signal,
+      livePermissionMode,
+      sceneId,
+      resource,
+    ) => {
+      if (resource) {
+        await commands.access.authorize(
+          { ...resource, label: title, kind: 'work', detail },
+          workAccess(signal, sceneId),
+        );
+        return true;
+      }
       if (!lifecycle.window) showWindow();
       return commands.confirmOperation({
         title,
@@ -665,6 +694,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     registerShellIpc({
       skydive,
       showWindow: lifecycle.showWindow,
+      access: commands.access,
       revokeComputerApprovals: commands.revokeComputerApprovals,
       handle,
       exclusive,

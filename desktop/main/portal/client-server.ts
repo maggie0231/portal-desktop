@@ -48,6 +48,7 @@ function validCall(call: CapabilityCall): boolean {
 }
 
 const privateLimits = {
+  'resource-access': 32000,
   'security-approve': 16000,
   'file-trash': 16000,
   'home-web': 32000,
@@ -70,6 +71,7 @@ export class ClientCommandServer {
     private currentEndpoint: () => string | undefined,
     private host: Partial<HostCommands>,
     private runtime?: ClientCapabilityRuntime,
+    private subject?: () => string | undefined,
   ) {}
 
   invalidate() {
@@ -114,6 +116,13 @@ export class ClientCommandServer {
           }
         }
         const raw = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (
+          (raw?.verb === 'resource-access' || raw?.accessSubject !== undefined) &&
+          (!this.subject || !raw?.accessSubject || raw.accessSubject !== this.subject())
+        ) {
+          reply(409, { error: 'Portal account changed' });
+          return;
+        }
         const rpc = raw?.verb === 'capability';
         const verb = raw?.verb;
         const hostCommand =
@@ -197,6 +206,7 @@ export class ClientCommandServer {
         this.file + '.tmp',
         JSON.stringify({
           port: address.port,
+          resourceAccess: this.subject ? 1 : undefined,
           token: this.token,
           capabilityProtocol: this.runtime ? 2 : undefined,
           computerProtocol: this.runtime?.has('computer') ? 1 : undefined,

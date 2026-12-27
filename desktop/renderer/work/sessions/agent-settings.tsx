@@ -87,7 +87,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
     beingMode === 'supervised' && permission !== 'follow' && permission !== 'supervised';
   const permissionLabels: Record<ExecutorPermission, string> = {
     follow: t('followBeing', {
-      mode: commonText(beingMode === 'full-access' ? 'alwaysAllow' : 'askEveryTime'),
+      mode: commonText(beingMode === 'full-access' ? 'alwaysAllow' : 'standardAccess'),
     }),
     supervised: commonText('askEveryTime'),
     ask: t('executorAsk'),
@@ -107,7 +107,9 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
     try {
       if (action === 'access') {
         if (!app.snapshot || (value !== 'supervised' && value !== 'full-access')) return;
-        const snapshot = await app.api.save({ ...app.snapshot.settings, permissionMode: value });
+        const snapshot = app.api.setToolApprovalMode
+          ? await app.api.setToolApprovalMode(undefined, value).then(() => app.api.snapshot())
+          : await app.api.save({ ...app.snapshot.settings, permissionMode: value });
         if (app.snapshot.settings.endpoint !== endpoint || snapshot.settings.endpoint !== endpoint)
           return;
         app.applySnapshot(snapshot);

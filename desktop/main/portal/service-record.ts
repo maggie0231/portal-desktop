@@ -50,6 +50,10 @@ export function deliveryScope(connection: Connection) {
   return 'direct:' + subject;
 }
 
+export function permissionSubject(connection: Connection) {
+  return contentHash(JSON.stringify([connection.endpoint, deliveryScope(connection)]));
+}
+
 export function fingerprint(settings: Settings, connection: Connection) {
   return hash(
     JSON.stringify([
@@ -62,7 +66,8 @@ export function fingerprint(settings: Settings, connection: Connection) {
       settings.allowExec,
       settings.kitsEnabled,
       permissionMode(settings.permissionMode),
-      'client-tools-v8-explicit-consent',
+      'client-tools-v9-resource-access',
+      permissionSubject(connection),
     ]),
   );
 }

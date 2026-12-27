@@ -422,6 +422,10 @@ export async function workContext(
           signal ?? new AbortController().signal,
           livePermissionMode,
           commandScene,
+          {
+            key: JSON.stringify([command, url.pathname, url.search]),
+            level: spec.method === 'GET' ? 'read' : spec.method === 'DELETE' ? 'manage' : 'write',
+          },
         );
         if (!allowed) return JSON.stringify({ cancelled: true });
       }
@@ -634,7 +638,16 @@ export async function workContext(
         : undefined;
     let directory = prepared?.directory;
     if (prepared) {
-      if (
+      if (ctx.host.authorizeDirectory) {
+        if (
+          !(await ctx.host.authorizeDirectory(
+            prepared.directory,
+            signal ?? new AbortController().signal,
+            sceneId,
+          ))
+        )
+          return JSON.stringify({ cancelled: true });
+      } else if (
         ctx.host.permissionMode() !== 'full-access' &&
         !(await ctx.host.confirmCommand(
           prepared.create ? t('createProjectDirectory') : t('registerProjectDirectory'),

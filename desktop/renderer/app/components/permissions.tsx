@@ -17,7 +17,7 @@ import { Dialog } from '../../shared/components/dialog';
 import { PermissionIcon } from '../../shared/icons/permission';
 import { permissionChoices } from '../../shared/lib/permissions';
 import type { AppModel } from '../models/app';
-import type { PermissionMode, ToolApprovalView } from '../../../shared/security';
+import type { AccessDuration, PermissionMode, ToolApprovalView } from '../../../shared/security';
 
 export function PermissionSettings({
   app,
@@ -75,10 +75,9 @@ export function PermissionSettings({
     setBusy(true);
     setError('');
     try {
-      if (approval) {
-        if (!approval.livePermissionMode || !app.api.setToolApprovalMode)
-          throw new Error(t('permissionsUnavailable'));
-        await app.api.setToolApprovalMode(approval.id, nextMode);
+      if (app.api.setToolApprovalMode) {
+        if (approval && !approval.livePermissionMode) throw new Error(t('permissionsUnavailable'));
+        await app.api.setToolApprovalMode(approval?.id, nextMode);
         app.applySnapshot(await app.api.snapshot());
       } else {
         app.applySnapshot(
@@ -160,7 +159,7 @@ export function PermissionSettings({
   );
 }
 
-type ApprovalAction = 'allow' | 'allow-turn' | 'deny';
+type ApprovalAction = AccessDuration | 'allow' | 'allow-turn' | 'deny';
 
 function logApproval(entry: object) {
   console.info(`[approval-ui] ${JSON.stringify(entry)}`);
@@ -273,7 +272,10 @@ export function ToolApprovalDialog({
     logApproval({ event: 'submitting', id, action, input, allowed });
     try {
       if (!app.api.answerToolApproval) throw new Error(t('theApprovalChannelIsUnavailable'));
-      await app.api.answerToolApproval(id, action === 'allow-turn' ? action : allowed);
+      await app.api.answerToolApproval(
+        id,
+        action === 'allow' || action === 'deny' ? allowed : action,
+      );
       if (inline && target && request && after) {
         inline.remember({
           id,
@@ -325,7 +327,36 @@ export function ToolApprovalDialog({
   const deviceSettings = Boolean(
     (inline || turnChoice) && request?.livePermissionMode && app.api.setToolApprovalMode,
   );
-  const allowButton = (
+  const allowButton = request?.resource ? (
+    <div className={styles.duration} key={id}>
+      <button
+        type="button"
+        className="primary"
+        ref={attachAllowButton}
+        disabled={busy}
+        data-approval-action="allow"
+        onClick={(event) => void answer('task', event)}
+      >
+        {t('grantTask')}
+      </button>
+      <select
+        aria-label={t('grantDuration')}
+        disabled={busy}
+        value=""
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          if (value === 'task' || value === 'request' || value === 'always') void answer(value);
+        }}
+      >
+        <option value="" disabled>
+          ▾
+        </option>
+        <option value="task">{t('grantTask')}</option>
+        <option value="request">{commonText('askEveryTime')}</option>
+        <option value="always">{t('grantAlways')}</option>
+      </select>
+    </div>
+  ) : (
     <button
       type="button"
       ref={attachAllowButton}
@@ -356,7 +387,7 @@ export function ToolApprovalDialog({
           <h2 id="tool-approval-title">{t('thisActionNeedsYourPermission')}</h2>
           <p>
             {request?.title}
-            {!turnChoice && (
+            {!turnChoice && !request?.resource && (
               <>
                 {' · '}
                 {request?.scope === 'turn'
@@ -390,8 +421,31 @@ export function ToolApprovalDialog({
             {t('approvalTask')} · {request.taskTitle || request.taskId || request.sceneId}
           </p>
         )}
-        {!inline && <strong className={styles.action}>{request?.message}</strong>}
-        {inline && request?.command ? (
+        {request?.resource && (
+          <p className={styles.note}>
+            {t(
+              request.resource.level === 'read'
+                ? 'grantRead'
+                : request.resource.kind === 'app'
+                  ? 'grantControl'
+                  : request.resource.level === 'manage'
+                    ? 'grantManage'
+                    : 'grantWrite',
+            )}
+            {request.resource.kind === 'folder' && ' · ' + t('grantDescendants')}
+          </p>
+        )}
+        {(!inline || request?.resource) && (
+          <strong className={styles.action}>{request?.message}</strong>
+        )}
+        {request?.resource ? (
+          request.detail !== request.resource.label && (
+            <details>
+              <summary>{t('approvalParameters')}</summary>
+              <pre className={styles.request}>{request.detail}</pre>
+            </details>
+          )
+        ) : inline && request?.command ? (
           <div className={styles.command}>
             <div>
               {request.isolation
@@ -449,7 +503,11 @@ export function ToolApprovalDialog({
               setSettings({ id, anchor: event.currentTarget.getBoundingClientRect() });
             }}
           >
-            {deviceSettings ? t('devicePermissions') : t('changePermissions')}
+            {request.resource
+              ? commonText('standardAccess')
+              : deviceSettings
+                ? t('devicePermissions')
+                : t('changePermissions')}
           </button>
         )}
         <button

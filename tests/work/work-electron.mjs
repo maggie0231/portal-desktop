@@ -1296,10 +1296,10 @@ workTest: try {
     await connections.getByText('每次询问 · 自定义').waitFor();
     await permission.selectOption('follow');
     await connections.getByText('每次询问 · 自定义').waitFor({state:'detached'});
-    assert.equal(await permission.locator('option:checked').innerText(),'跟随 Being（每次询问）');
+    assert.equal(await permission.locator('option:checked').innerText(),'跟随 Being（标准访问）');
     await permission.selectOption('full-access');
     await connections.getByText('完全访问 · 自定义').waitFor();
-    await settings.getByText('Being 当前为「每次询问」，此设置无法放宽权限。').waitFor();
+    await settings.getByText('Being 当前为「标准访问」，此设置无法放宽权限。').waitFor();
     await permission.selectOption('follow');
     await connections.getByText('完全访问 · 自定义').waitFor({state:'detached'});
     assert.deepEqual(errors, []);

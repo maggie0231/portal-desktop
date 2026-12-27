@@ -693,3 +693,19 @@ section.dialog:global(#tool-approval-dialog) {
   color: var(--text);
   box-shadow: 0 4px 16px #0002;
 }
+
+.duration {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  max-width: 100%;
+  select {
+    width: 2.25rem;
+    cursor: pointer;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    font: inherit;
+  }
+}

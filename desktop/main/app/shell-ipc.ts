@@ -41,6 +41,7 @@ export function registerShellIpc(options: {
   localFiles: LocalFilePreviews;
   attachmentDownloads: AttachmentDownloads;
   currentScene(): string | undefined;
+  access: import('../portal/access').ResourceAccess;
   approvalDialogs: ApprovalDialogs;
   revokeComputerApprovals(): void;
   errorLog: ClientErrorLog;
@@ -62,6 +63,27 @@ export function registerShellIpc(options: {
     browser: getBrowser,
   } = options;
   handle('beings:local-file-preview', (reference: unknown) => localFiles.preview(reference));
+  handle('beings:resource-grants', () => options.access.list());
+  handle('beings:edit-resource-grant', (edit) =>
+    exclusive(async () => {
+      if ('revoke' in edit && typeof edit.revoke === 'string') options.access.revoke(edit.revoke);
+      else if (
+        'pick' in edit &&
+        (edit.pick === 'file' || edit.pick === 'folder') &&
+        ['read', 'write', 'deny'].includes(edit.level)
+      ) {
+        const connection = store.connection;
+        const selected = await dialog.showOpenDialog(getWindow()!, {
+          properties: [edit.pick === 'file' ? 'openFile' : 'openDirectory'],
+        });
+        if (!connection || store.connection !== connection)
+          throw new Error(t('thisApprovalExpiredOrNoLonger'));
+        if (!selected.canceled && selected.filePaths[0])
+          await options.access.add(selected.filePaths[0], edit.level);
+      } else throw new Error(t('invalidComputerAccessPermission'));
+      return options.access.list();
+    }),
+  );
   handle('beings:tool-approval-pending', () => approvalDialogs.current());
   handle('beings:tool-approval-answer', (id: unknown, allowed: unknown) =>
     approvalDialogs.answer(id, allowed),
@@ -69,13 +91,19 @@ export function registerShellIpc(options: {
   handle('beings:tool-approval-mode', (id: unknown, mode: unknown) =>
     exclusive(async () => {
       const pending = approvalDialogs.current();
-      if (!pending || pending.id !== id) throw new Error(t('thisApprovalExpiredOrNoLonger'));
-      if (!pending.livePermissionMode) throw new Error(t('approvalModeUnsupported'));
+      if (id !== undefined && (!pending || pending.id !== id))
+        throw new Error(t('thisApprovalExpiredOrNoLonger'));
+      if (id !== undefined && !pending?.livePermissionMode)
+        throw new Error(t('approvalModeUnsupported'));
       if (mode !== 'supervised' && mode !== 'full-access')
         throw new Error(t('invalidComputerAccessPermission'));
       await store.save({ ...store.settings, permissionMode: mode });
       options.revokeComputerApprovals();
-      approvalDialogs.renewScope(mode === 'full-access' ? pending.id : undefined);
+      if (mode === 'full-access') approvalDialogs.releasePortalRequests();
+      else options.access.clear();
+      approvalDialogs.renewScope(
+        mode === 'full-access' && !pending?.resource ? (id as string | undefined) : undefined,
+      );
       errorLog.info('approval', JSON.stringify({ event: 'permission-mode-saved', id, mode }));
     }),
   );

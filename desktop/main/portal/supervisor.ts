@@ -1,3 +1,4 @@
+import { permissionSubject } from './service-record';
 import { t } from '../locales/portal';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, writeFile, access } from 'node:fs/promises';
@@ -201,6 +202,7 @@ export class PortalSupervisor extends EventEmitter {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...(runtime ? managedRuntimeEnvironment(env) : env),
+        HEART_PORTAL_ACCESS_SUBJECT: permissionSubject(connection),
         HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
         PORTAL_CONNECT_LINK: connection.link,
         HEART_PORTAL_SUPERVISED: '1',

@@ -1,6 +1,15 @@
 import { t } from './locales/common';
 export type PermissionMode = 'supervised' | 'full-access';
+export type AccessDuration = 'task' | 'request' | 'always';
+export type ResourceLevel = 'read' | 'write' | 'manage';
+export interface ResourceGrant {
+  id: string;
+  kind: 'file' | 'folder' | 'app' | 'tool' | 'work';
+  label: string;
+  level: ResourceLevel | 'deny';
+}
 export interface ToolApprovalView {
+  resource?: Omit<ResourceGrant, 'id'>;
   id: string;
   title: string;
   message: string;

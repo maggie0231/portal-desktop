@@ -4,7 +4,12 @@ import { chmod, copyFile, lstat, mkdir, readFile, stat } from 'node:fs/promises'
 import { removeFile as rm, writeFileAtomically } from '../platform/file-operations';
 import path from 'node:path';
 import type { BackgroundPortal } from '../portal/background';
-import { contentHash, fingerprint, type Service } from '../portal/service-record';
+import {
+  contentHash,
+  fingerprint,
+  permissionSubject,
+  type Service,
+} from '../portal/service-record';
 import { portalBinaryName } from '../portal/executable';
 import { unixRunner, windowsRunner } from '../portal/runner';
 import type { Connection } from '../chat/connection';
@@ -273,6 +278,7 @@ export class RuntimeUpdater {
     if (generatedConfig) config = path.join(root, 'portal.toml');
     const environment: Record<string, string> = {
       ...previous.environment,
+      HEART_PORTAL_ACCESS_SUBJECT: permissionSubject(connection),
       HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
       ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}),
     };

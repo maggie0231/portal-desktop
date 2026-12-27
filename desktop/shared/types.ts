@@ -64,8 +64,15 @@ export interface DesktopAPI
   ): () => void;
   home?: import('./home/api').HomeAPI;
   dshPlugins?: import('./plugins/dsh').DshPluginAPI;
+  resourceGrants?(): Promise<import('./security').ResourceGrant[]>;
+  editResourceGrant?(
+    edit: { revoke: string } | { pick: 'file' | 'folder'; level: 'read' | 'write' | 'deny' },
+  ): Promise<import('./security').ResourceGrant[]>;
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;
-  answerToolApproval?(id: string, allowed: boolean | 'allow-turn'): Promise<void>;
+  answerToolApproval?(
+    id: string,
+    allowed: boolean | 'allow-turn' | import('./security').AccessDuration,
+  ): Promise<void>;
   prepareWorkSessionDirectory?(
     endpoint: string,
     sceneId: string,
@@ -75,7 +82,10 @@ export interface DesktopAPI
   onWorkChanged?(callback: (endpoint: string) => void): () => void;
   onChatSessionsChanged?(callback: (endpoint: string, open: boolean) => void): () => void;
   onWorkBlockersChanged?(callback: () => void): () => void;
-  setToolApprovalMode?(id: string, mode: import('./security').PermissionMode): Promise<void>;
+  setToolApprovalMode?(
+    id: string | undefined,
+    mode: import('./security').PermissionMode,
+  ): Promise<void>;
   onToolApproval?(
     callback: (value: import('./security').ToolApprovalView | null) => void,
   ): () => void;

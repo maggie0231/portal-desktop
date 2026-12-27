@@ -237,8 +237,8 @@ export const messages = {
     zh: '{name} 安装包校验失败。',
   },
   approvalNotice: {
-    en: 'Ask Every Time is on. This executor cannot request approval for individual tools here. You can sync and view sessions. Use the built-in subagent to run tasks.',
-    zh: '当前为「每次询问」。此执行器尚不支持客户端逐条工具审批，可同步和查看会话；执行任务请使用内置 Subagent。',
+    en: 'Standard access is on. This executor cannot request approval for individual tools here. You can sync and view sessions. Use the built-in subagent to run tasks.',
+    zh: '当前为「标准访问」。此执行器尚不支持客户端逐条工具审批，可同步和查看会话；执行任务请使用内置 Subagent。',
   },
   executionNotice: {
     en: 'Command execution is disabled. External executors can only sync and display sessions.',

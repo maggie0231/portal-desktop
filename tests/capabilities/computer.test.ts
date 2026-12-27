@@ -33,7 +33,7 @@ function snapshot(id = '1') {
   };
 }
 
-function setup(permissionMode: PermissionMode = 'supervised', portalSupervised = true) {
+function setup(permissionMode: PermissionMode = 'supervised', portalSupervised = true, authorize?: (key:string,label:string,level:'read'|'write',context:InvocationContext)=>Promise<unknown>) {
   const call = vi.fn<ComputerDriver['call']>(async (operation) =>
     operation === 'computer.status'
       ? { platform: 'fixture' }
@@ -57,10 +57,10 @@ function setup(permissionMode: PermissionMode = 'supervised', portalSupervised =
     current,
     () => settings.allowExec,
     preview,
-    { turn, superviseTask },
+    { turn, superviseTask,authorize },
   );
   const runtime = new ClientCapabilityRuntime([computer.capability()], (request, plan) =>
-    authorizeCapability(request, plan, approvals, settings),
+    authorizeCapability(request, plan, approvals, settings,authorize?async()=>{throw Error("Unexpected generic approval")}:undefined),
   );
   const invoke = async (
     operation: string,
@@ -1473,4 +1473,25 @@ it('rechecks execution and owner on every step and cancels a full access batch a
     expect(call).toHaveBeenCalledOnce();
     computer.close();
   }
+});
+
+it('binds reads and controls to the application and follows the live full-access setting for Pi',async()=>{
+ const approve=vi.fn(async()=>true);
+ const {call,invoke,settings,superviseTask,prompt}=setup('supervised',true,approve);
+ superviseTask.mockReturnValue(true);
+ const target=snapshot().app;
+ const other={name:'Other',pid:15,bundle_id:'test.other'};
+ call.mockImplementation(async(operation)=>operation==='computer.apps'?{apps:[target,other]}:{snapshot:snapshot()});
+ await invoke('observe',app,subagent);
+ await invoke('click',click,subagent);
+ expect(approve.mock.calls).toMatchObject([[expect.any(String),target.name,'read',expect.anything()],[expect.any(String),target.name,'write',expect.anything()]]);
+ settings.permissionMode='full-access';
+ await invoke('observe',app,subagent);
+ await invoke('click',click,subagent);
+ expect(approve).toHaveBeenCalledTimes(2);
+ settings.permissionMode='supervised';
+ await invoke('batch',{steps:[{operation:'observe',input:app},{operation:'observe',input:{app:other.name}}]},subagent);
+ expect(approve).toHaveBeenCalledTimes(4);
+ expect(approve).toHaveBeenLastCalledWith(expect.stringContaining(other.bundle_id),other.name,'read',expect.anything());
+ expect(prompt).not.toHaveBeenCalled();
 });

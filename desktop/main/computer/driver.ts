@@ -40,10 +40,11 @@ export interface ComputerSnapshot {
 }
 
 export interface ComputerResult {
+  apps?: (ComputerSnapshot['app'] & { executable?: string })[];
   app?: ComputerSnapshot['app'];
   previewWindowId?: number;
   snapshot?: ComputerSnapshot;
-  windows?: { id: number; title: string }[];
+  windows?: { id: number; title: string; pid?: number }[];
   screenshot?: { data: string; mimeType: 'image/jpeg' | 'image/png' };
   screenshotStatus?: { state: string; message?: string };
   action?: {

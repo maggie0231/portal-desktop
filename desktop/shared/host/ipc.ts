@@ -122,6 +122,8 @@ export interface DesktopRequests {
 
   'beings:confirmation-pending': Desktop['confirmationPending'];
   'beings:confirmation-answer': Desktop['answerConfirmation'];
+  'beings:resource-grants': Desktop['resourceGrants'];
+  'beings:edit-resource-grant': Desktop['editResourceGrant'];
   'beings:tool-approval-pending': Desktop['toolApprovalPending'];
   'beings:tool-approval-answer': Desktop['answerToolApproval'];
   'beings:work-session-directory': Desktop['prepareWorkSessionDirectory'];

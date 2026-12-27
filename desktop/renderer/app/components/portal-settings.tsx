@@ -8,6 +8,7 @@ import { CollapsibleMotion } from '../../shared/components/animate-ui/collapsibl
 import { ConfirmationDialog } from '../../shared/components/confirmation-dialog';
 import { PermissionPicker } from '../../shared/components/permission-picker';
 import { SettingsItem, SettingsField } from '../../shared/components/settings-surface';
+import type { ResourceGrant } from '../../../shared/security';
 import type { AppModel } from '../models/app';
 
 export function PortalSettings({
@@ -198,9 +199,20 @@ const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { 
             </h3>
             <PermissionPicker
               value={form?.permissionMode ?? 'supervised'}
-              onChange={(mode) => app.editForm('permissionMode', mode)}
+              onChange={(mode) => {
+                if (!app.api.setToolApprovalMode || app.hasConnectionDraft)
+                  return app.editForm('permissionMode', mode);
+                void app.api
+                  .setToolApprovalMode(undefined, mode)
+                  .then(() => app.api.snapshot())
+                  .then((next) => app.applySnapshot(next))
+                  .catch((error) => app.toastError(String(error)));
+              }}
             />
             <p className="permission-note">{t('theMainAssistantSubagentsAndRoutine')}</p>
+            {app.api.resourceGrants && saved?.hasToken && (
+              <SavedAccess app={app} key={saved.endpoint} />
+            )}
           </section>
           <p ref={error} tabIndex={-1} className="form-error" id="settings-error" role="alert">
             {app.formError}
@@ -247,3 +259,72 @@ const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { 
     </div>
   );
 });
+
+function SavedAccess({ app }: { app: AppModel }) {
+  const [rules, setRules] = useState<ResourceGrant[]>([]);
+  const [level, setLevel] = useState<'read' | 'write' | 'deny'>('read');
+  const api = app.api;
+  useEffect(() => {
+    let current = true;
+    void api
+      .resourceGrants?.()
+      .then((data) => {
+        if (current) setRules(data);
+      })
+      .catch((error) => {
+        if (current) app.toastError(String(error));
+      });
+    return () => {
+      current = false;
+    };
+  }, [api, app]);
+  const edit = (change: Parameters<NonNullable<typeof api.editResourceGrant>>[0]) => {
+    void api
+      .editResourceGrant?.(change)
+      .then(setRules)
+      .catch((error) => app.toastError(String(error)));
+  };
+  return (
+    <section>
+      <h4>{t('grantList')}</h4>
+      <SettingsItem label={t('grantFolder')} description={t('grantDescendants')}>
+        <select
+          aria-label={t('permissions')}
+          value={level}
+          onChange={(event) => setLevel(event.target.value as typeof level)}
+        >
+          <option value="read">{t('grantRead')}</option>
+          <option value="write">{t('grantWrite')}</option>
+          <option value="deny">{t('grantDeny')}</option>
+        </select>
+        <button type="button" onClick={() => edit({ pick: 'file', level })}>
+          {t('grantFile')}
+        </button>
+        <button type="button" onClick={() => edit({ pick: 'folder', level })}>
+          {t('grantFolder')}
+        </button>
+      </SettingsItem>
+      {rules.map((rule) => (
+        <SettingsItem
+          key={rule.id}
+          label={rule.label}
+          description={t(
+            rule.level === 'deny'
+              ? 'grantDeny'
+              : rule.level === 'read'
+                ? 'grantRead'
+                : rule.kind === 'app'
+                  ? 'grantControl'
+                  : rule.level === 'manage'
+                    ? 'grantManage'
+                    : 'grantWrite',
+          )}
+        >
+          <button type="button" onClick={() => edit({ revoke: rule.id })}>
+            {t('grantRemove')}
+          </button>
+        </SettingsItem>
+      ))}
+    </section>
+  );
+}

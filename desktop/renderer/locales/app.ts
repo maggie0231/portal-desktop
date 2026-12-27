@@ -1,6 +1,19 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  grantTask: { en: 'Allow for task', zh: '任务内允许' },
+  grantDuration: { en: 'Choose how long to allow access', zh: '选择授权期限' },
+  grantAlways: { en: 'Always allow', zh: '始终允许' },
+  grantRead: { en: 'Read only', zh: '只读' },
+  grantWrite: { en: 'Read and write', zh: '读写' },
+  grantControl: { en: 'View and control', zh: '查看并控制' },
+  grantManage: { en: 'Manage, including deletion or replacement', zh: '管理，含删除或覆盖' },
+  grantDescendants: { en: 'Includes subfolders', zh: '包含子文件夹' },
+  grantList: { en: 'Saved access', zh: '已保存的授权' },
+  grantDeny: { en: 'Block access', zh: '禁止访问' },
+  grantFile: { en: 'Add file', zh: '添加文件' },
+  grantFolder: { en: 'Add folder', zh: '添加文件夹' },
+  grantRemove: { en: 'Revoke', zh: '撤销' },
   orbQueued: { en: '{count} waiting to send', zh: '{count} 条等待发送' },
   orbRetry: { en: '{count} to retry', zh: '{count} 条待重发' },
   orbIdle: { en: 'Ready', zh: '待命' },
@@ -115,12 +128,12 @@ export const messages = {
   runOnThisComputer: { en: 'Run on this computer', zh: '在此电脑上运行' },
   switching: { en: 'Switching…', zh: '正在切换…' },
   theNewSettingAppliesToQueued: {
-    en: 'Pending operations still need confirmation. The new setting applies to future operations.',
-    zh: '新设置适用于后续操作，等待中的操作仍需逐一确认。',
+    en: 'Full access continues eligible pending operations.',
+    zh: '完全访问会继续执行符合条件的待授权操作。',
   },
   restartInterruptsTasks: {
-    en: 'Switching restarts the runtime and interrupts local tasks',
-    zh: '切换会重启运行时，中断当前本机任务',
+    en: 'The new mode also applies to running tasks.',
+    zh: '访问模式也适用于正在执行的任务。',
   },
   theApprovalChannelIsUnavailable: {
     en: 'The approval channel is unavailable',
@@ -417,8 +430,8 @@ export const messages = {
   },
   permissions: { en: 'Permissions', zh: '访问权限' },
   theMainAssistantSubagentsAndRoutine: {
-    en: 'In Ask every time, ordinary workspace reads are allowed. Reading outside the workspace, reading sensitive files and changing files require approval. Bulk deletion, local session import or sync, executor configuration, and extra permissions for external executors still require confirmation.',
-    zh: '「每次询问」允许读取工作区内的普通文件。读取工作区外文件、敏感文件和修改文件时逐次确认。批量删除、导入或同步本机会话、配置执行器和外部执行器申请额外权限时仍需确认。',
+    en: 'The workspace allows reading and writing by default. Full access includes the built-in subagent. External executors keep their own policies.',
+    zh: '工作目录默认可读写。完全访问也适用于内置子代理，外部执行器保留各自的权限设置。',
   },
   pendingSettings: {
     en: 'Unsaved · Saving applies pending Portal and subagent settings together',

@@ -5,6 +5,7 @@ import type { ToolApprovalView } from '../../shared/security';
 
 type Pending = {
   view: ToolApprovalView;
+  chooseAccess?: ApprovalPrompt['chooseAccess'];
   computer?: ApprovalPrompt['computer'];
   finish: (
     source: 'renderer' | 'aborted' | 'quit' | 'settings-change',
@@ -29,11 +30,12 @@ export class ApprovalDialogs {
     if (input.signal.aborted) return Promise.reject(new Error(t('approvalCancelled')));
     const previous = this.current();
     this.owner = this.endpoint();
-    const { signal, computer, ...fields } = input;
+    const { signal, computer, chooseAccess, ...fields } = input;
     return new Promise((resolve, reject) => {
       const abort = () => entry.finish('aborted', new Error(t('approvalCancelled')));
       const entry: Pending = {
         computer,
+        chooseAccess,
         view: {
           ...fields,
           ...(computer?.allowTurn ? { canAllowTurn: true } : {}),
@@ -69,13 +71,33 @@ export class ApprovalDialogs {
     const view = this.current();
     const entry = this.pending.values().next().value;
     const allowTurn = allowed === 'allow-turn' && entry?.computer?.allowTurn;
-    if (!entry || view?.id !== id || (typeof allowed !== 'boolean' && !allowTurn)) {
+    if (
+      entry &&
+      view?.id === id &&
+      entry.chooseAccess &&
+      (allowed === 'request' || allowed === 'task' || allowed === 'always')
+    ) {
+      entry.chooseAccess(allowed);
+      entry.finish('renderer', true);
+      return;
+    }
+    if (
+      !entry ||
+      view?.id !== id ||
+      (entry.chooseAccess && allowed !== false) ||
+      (typeof allowed !== 'boolean' && !allowTurn)
+    ) {
       this.log?.({ event: 'answer-rejected', pendingId: view?.id });
       throw new Error(t('approvalExpiredOrNoLongerExists'));
     }
     this.log?.({ event: 'answer-received', id, allowed });
     if (allowTurn) allowTurn();
     entry.finish('renderer', allowed === true || allowed === 'allow-turn');
+  }
+  releasePortalRequests() {
+    // External adapters own their own approvals even in full access.
+    for (const entry of this.pending) if (entry.chooseAccess) entry.finish('settings-change', true);
+    this.publish(this.current());
   }
   renewScope(fullAccessRequestId?: string) {
     const current = this.current();

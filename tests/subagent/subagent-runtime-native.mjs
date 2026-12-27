@@ -25,6 +25,7 @@ const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig,taskRuntimeH
 const webModule=path.join(root,'home-web.cjs');
 await build({
  stdin:{contents:`export { HomeClient } from './desktop/main/home/client';
+ export { ResourceAccess } from './desktop/main/portal/access';
  export { ClientCommandServer } from './desktop/main/portal/client-server';
  export { ClientCapabilityRuntime } from './desktop/main/capabilities/runtime';
  export { authorizeCapability } from './desktop/main/capabilities/policy';
@@ -33,7 +34,7 @@ await build({
  export { HomeWebTools } from './desktop/main/home/web-tools';`,resolveDir:process.cwd()},
  define:{PORTAL_DESKTOP_HOME_DEV:'true'},bundle:true,platform:'node',format:'cjs',outfile:webModule,
 });
-const {HomeClient,HomeWebTools,ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval}=createRequire(import.meta.url)(webModule);
+const {HomeClient,HomeWebTools,ResourceAccess,ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval}=createRequire(import.meta.url)(webModule);
 const defaultWorkDirectoryOnly=process.argv.includes('--work-default-directory');
 let workNetwork, openWorkNetwork;
 if (defaultWorkDirectoryOnly) {
@@ -601,7 +602,16 @@ wss.on('connection',socket=>{let ready=false;socket.on('message',b=>{const d=JSO
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
 const desktopEndpoint='http://127.0.0.1:'+port+'/fixture';
 const registration=path.join(root,'client.json');
-const clientServer=defaultWorkDirectoryOnly ? new ClientCommandServer(registration,()=>desktopEndpoint,{
+const scopedOnly=process.argv.includes('--resource-access-only');
+const accessSubject='a'.repeat(64);
+const scopePrompts=[];
+const access=scopedOnly && new ResourceAccess(root,()=>({subject:accessSubject,workspace,mode:permissionMode}),async input=>{
+ scopePrompts.push(input.resource);
+ return false;
+});
+const clientServer=scopedOnly?new ClientCommandServer(registration,()=>desktopEndpoint,{
+ 'resource-access':(request,signal)=>access.handle(request,signal,async(_endpoint,sceneId,signal,taskId)=>({signal,sceneId,taskId,askPerRequest:!!taskId})),
+},undefined,()=>accessSubject):defaultWorkDirectoryOnly ? new ClientCommandServer(registration,()=>desktopEndpoint,{
  'workdir-check':({endpoint,args})=>workNetwork.checkWorkdir(endpoint,args),
  'home-web':(request,signal)=>homeWeb.execute(request.args,signal),
 }):undefined;
@@ -622,7 +632,7 @@ async function start(mode='full-access',signal='SIGTERM'){
  const previous=generation;
  const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode; await writeFile(configFile,stringify(cfg));
  permissionMode=mode;inheritModel=cfg.subagent.inherit_model;
- child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
+ child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',...(scopedOnly&&{HEART_PORTAL_ACCESS_SUBJECT:accessSubject}),HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{diagnostics=(diagnostics+b).slice(-15000);});
  await until(()=>generation>previous);
 }
@@ -1018,7 +1028,21 @@ try{
  const tools=await rpc('tools/list',{});assert(tools.tools.some(t=>t.name==='portal_subagent_spawn'));
  assert(!tools.tools.some(t=>t.name==='portal_subagent_wait'), 'callback-connected desktop chats dispatch asynchronously');
  const status=await call('portal_subagent_status');assert(status.command_resolved);assert(!JSON.stringify(status).includes('fixture-model-key'));
- if (computerOnly || (!defaultWorkDirectoryOnly && !budgetOnly && !compactionOnly)) {
+ if(scopedOnly){
+   const settings=path.join(root,'work-agent-connections.json');
+   const original=JSON.stringify({disabled:[],permissions:{internal:'supervised'}});
+   await writeFile(settings,original);
+   await run('allowed');
+   assert.equal(await readFile(path.join(workspace,'allowed.txt'),'utf8'),'approved');
+   assert.equal(scopePrompts.length,0);
+   permissionMode='supervised';
+   await run('denied');
+   assert.equal(scopePrompts.length,1);
+   assert.equal(scopePrompts[0].level,'write');
+   await assert.rejects(readFile(path.join(workspace,'denied.txt')),{code:'ENOENT'});
+   assert.equal(await readFile(settings,'utf8'),original);
+   console.log('PASS scoped Pi follows full access and resumes supervised writes without restarting');
+ }else if (computerOnly || (!defaultWorkDirectoryOnly && !budgetOnly && !compactionOnly)) {
   await runComputerCases({
    ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval,
    registration,endpoint:desktopEndpoint,
@@ -1026,7 +1050,7 @@ try{
   });
   if (!computerOnly) await start();
  }
- if (!computerOnly) {
+ if (!computerOnly && !scopedOnly) {
  if (defaultWorkDirectoryOnly) {
  await runDefaultWorkDirectoryCases();
  } else if (budgetOnly) {
@@ -1540,9 +1564,10 @@ try{
  report.status='passed';
 } catch(error){report.status='failed';report.error=String(error);report.diagnostics=diagnostics;throw error;}
 finally{
+ if(scopedOnly)access.close();
  await clientServer?.close();
  homeWeb.close();
  if(child&&child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill();await done;}
  for(const response of held)response.destroy();for(const s of wss.clients)s.terminate();wss.close();server.closeAllConnections();server.close();await rm(root,{recursive:true,force:true});
- await mkdir('test-results/subagent',{recursive:true});await writeFile('test-results/subagent/native-results.json',JSON.stringify(report,null,2));
+ await mkdir('test-results/subagent',{recursive:true});await writeFile(scopedOnly?'test-results/subagent/resource-results.json':'test-results/subagent/native-results.json',JSON.stringify(report,null,2));
 }

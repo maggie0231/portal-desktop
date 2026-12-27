@@ -86,8 +86,8 @@ export const messages = {
     zh: 'macOS 开启「屏幕录制」后，对话右上角会实时预览目标窗口。实时画面仅在本机显示，只读控件时也可预览。独立指针标出操作位置，不移动你的鼠标。点「查看应用」可切到目标窗口。Windows 和 Linux 显示最近的截图。点击画面可放大，关闭预览不会中断任务。',
   },
   computerUseHelpApproval: {
-    en: 'Portal permissions apply. Ask every time lets you approve one request, including all steps in a batch, or the current turn when available. Full access skips prompts. Subagent restrictions still apply. On macOS, enable Accessibility for control. With Screen Recording access, single actions and observations normally share a screenshot. Batches share only the final screenshot when requested. Enter secrets yourself.',
-    zh: '沿用 Portal 权限。「每次询问」可批准单次请求（含整批步骤），也可按提示授权本轮。「完全访问」跳过审批，子代理仍受执行器权限限制。macOS 需开启「辅助功能」。开启「屏幕录制」后，单步观察和操作默认向模型发截图。批量操作默认不发截图，按需只发最后一步的画面。密码和验证码请自行输入。',
+    en: 'Portal permissions apply. Standard access distinguishes viewing from controlling each app. Full access skips Portal approvals for both chat and built-in Pi. On macOS, enable Accessibility for control. With Screen Recording access, single actions and observations normally share a screenshot. Batches share only the final screenshot when requested. Enter secrets yourself.',
+    zh: '沿用 Portal 权限。「标准访问」按应用区分查看和控制。「完全访问」下，聊天和内置 Pi 都跳过 Portal 授权卡。macOS 需开启「辅助功能」。开启「屏幕录制」后，单步观察和操作默认向模型发截图。批量操作默认不发截图，按需只发最后一步的画面。密码和验证码请自行输入。',
   },
   delegateTasksToSubagentsAndSummarize: {
     en: 'Delegate tasks to subagents and summarize the results.',

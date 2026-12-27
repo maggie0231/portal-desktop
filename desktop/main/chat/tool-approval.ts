@@ -1,8 +1,10 @@
 import { t } from '../locales/chat';
 import type { ClientCommandRequest } from '../../shared/capabilities/types';
-import type { PermissionMode } from '../../shared/security';
+import type { AccessDuration, ResourceGrant, PermissionMode } from '../../shared/security';
 
 export interface ApprovalPrompt {
+  resource?: Omit<ResourceGrant, 'id'>;
+  chooseAccess?(duration: AccessDuration): void;
   title: string;
   message: string;
   detail: string;

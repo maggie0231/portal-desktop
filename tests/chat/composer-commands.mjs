@@ -241,7 +241,7 @@ try {
   await help.getByText(/后台操作.*操作需要焦点.*自动切到目标窗口/).waitFor();
   await help.getByText(/查看应用/).waitFor();
   await help.getByText(/\/subagent \/computer use/).waitFor();
-  await help.getByText(/沿用 Portal 权限.*每次询问.*完全访问/).waitFor();
+  await help.getByText(/沿用 Portal 权限.*标准访问.*完全访问/).waitFor();
   await desktop.screenshot({ animations:'disabled',path:'test-results/portal-computer-help.png' });
   await desktop.setViewportSize({width:320,height:520});
   const bounds=await help.boundingBox();

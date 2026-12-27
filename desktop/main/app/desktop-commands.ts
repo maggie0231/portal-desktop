@@ -1,3 +1,5 @@
+import { ResourceAccess } from '../portal/access';
+import { permissionSubject } from '../portal/service-record';
 import { ClientCapabilityRuntime } from '../capabilities/runtime';
 import { PortalComputer } from '../computer/capability';
 import { computerDriver } from '../computer/native';
@@ -32,7 +34,7 @@ export async function createDesktopCommands(options: {
   approvalContext?(
     endpoint: string,
     taskId: string,
-  ): Promise<Pick<ApprovalPrompt, 'taskTitle' | 'sceneId'>>;
+  ): Promise<Pick<ApprovalPrompt, 'taskTitle' | 'sceneId'> & { accessTask?: string }>;
   sceneContext(endpoint: string, sceneId: string, id: string): string;
   checkWorkdir(endpoint: string, args: string): Promise<string>;
   workContext?(
@@ -103,12 +105,53 @@ export async function createDesktopCommands(options: {
           : undefined);
       if (input.signal.aborted || endpoint !== store.connection?.endpoint)
         throw new Error(t('approvalCancelled'));
+      if (input.resource && store.settings.permissionMode === 'full-access') return true;
       const window = getWindow();
       if (!window || window.isDestroyed()) throw new Error(t('approvalWindowUnavailable'));
       windowPresentation(window).show();
       return approvalDialogs.request({ ...input, taskTitle, sceneId });
     },
   );
+  const access = new ResourceAccess(
+    directory,
+    () =>
+      store.connection
+        ? {
+            subject: permissionSubject(store.connection),
+            workspace: store.workspaceRoot,
+            mode: permissionMode(store.settings.permissionMode),
+          }
+        : undefined,
+    (input) =>
+      toolApproval.confirm({
+        ...input,
+        conversation:
+          input.sceneId && store.connection
+            ? { endpoint: store.connection.endpoint, sceneId: input.sceneId }
+            : undefined,
+      }),
+  );
+  const accessContext = async (
+    endpoint: string,
+    sceneId: string | undefined,
+    signal: AbortSignal,
+    taskId?: string,
+  ) => {
+    if (
+      taskId != null &&
+      (typeof taskId !== 'string' || !/^sub_[a-zA-Z0-9_-]{1,160}$/.test(taskId))
+    )
+      throw new Error(t('invalidToolApprovalRequest'));
+    const owner = taskId ? await options.approvalContext?.(endpoint, taskId) : undefined;
+    return {
+      signal,
+      sceneId,
+      taskId: taskId ?? undefined,
+      task: owner?.accessTask,
+      askPerRequest: !!taskId && options.superviseComputerTask(),
+      turn: !taskId && sceneId ? options.computerTurn(endpoint, sceneId) : undefined,
+    };
+  };
   const driver = computerDriver(nativeResource());
   const preview = new ComputerPreview(
     (frame) => {
@@ -140,6 +183,11 @@ export async function createDesktopCommands(options: {
       {
         turn: options.computerTurn,
         superviseTask: options.superviseComputerTask,
+        authorize: async (key, label, level, context) =>
+          access.authorize(
+            { key, label, level, kind: 'app' },
+            await accessContext(context.endpoint, context.sceneId, context.signal, context.taskId),
+          ),
       },
     );
   const scene = createSceneCapability(
@@ -168,7 +216,14 @@ export async function createDesktopCommands(options: {
           toolApproval,
           () => permissionMode(store.settings.permissionMode),
           shell.trashItem,
+          async (file, taskId) =>
+            access.file(
+              file,
+              'manage',
+              await accessContext(request.endpoint, request.sceneId, signal, taskId),
+            ),
         ),
+      'resource-access': (request, signal) => access.handle(request, signal, accessContext),
       'security-approve': (request, signal) => toolApproval.request(request, signal),
       'home-web': (request, signal) => options.homeWeb(request.args, signal),
       'workdir-check': ({ endpoint, args }) => options.checkWorkdir(endpoint, args),
@@ -184,10 +239,35 @@ export async function createDesktopCommands(options: {
         ...(computer ? [computer.capability()] : []),
       ],
       async (context, plan) => {
-        const decision = await authorizeCapability(context, plan, toolApproval, {
-          allowExec: store.settings.allowExec,
-          permissionMode: permissionMode(store.settings.permissionMode),
-        });
+        const decision = await authorizeCapability(
+          context,
+          plan,
+          toolApproval,
+          {
+            allowExec: store.settings.allowExec,
+            permissionMode: permissionMode(store.settings.permissionMode),
+          },
+          async (key, label) =>
+            access.authorize(
+              {
+                kind: 'tool',
+                key,
+                label,
+                level:
+                  plan.effect === 'read'
+                    ? 'read'
+                    : plan.effect === 'destructive'
+                      ? 'manage'
+                      : 'write',
+              },
+              await accessContext(
+                context.endpoint,
+                context.sceneId,
+                context.signal,
+                context.taskId,
+              ),
+            ),
+        );
         if (context.endpoint !== store.connection?.endpoint)
           throw new Error(t('connectionChanged'));
         if (plan.effect === 'execute' && !store.settings.allowExec)
@@ -195,6 +275,7 @@ export async function createDesktopCommands(options: {
         return decision;
       },
     ),
+    () => (store.connection ? permissionSubject(store.connection) : undefined),
   );
   try {
     await clientCommands.start();
@@ -212,17 +293,23 @@ export async function createDesktopCommands(options: {
       powerMonitor.off('suspend', releaseComputer);
       releaseComputer();
     }
+    access.close();
     clientContext.close();
     void clientCommands.close().catch((error) => errorLog.report('client-commands-close', error));
   });
   return {
     approvalDialogs,
+    access,
     preview,
     releaseComputer,
-    endComputerTask: (endpoint: string, taskId: string) => computer?.endTask(endpoint, taskId),
+    endComputerTask: (endpoint: string, taskId: string) => {
+      computer?.endTask(endpoint, taskId);
+      if (store.connection?.endpoint === endpoint) access.endTask(taskId);
+    },
     revokeComputerApprovals: () => computer?.revokeApprovals(),
     invalidateCalls: () => {
       computer?.close();
+      access.clear();
       clientCommands.invalidate();
     },
     confirmOperation: (input: ApprovalPrompt) =>

@@ -33,6 +33,7 @@ import {
   sceneProgress,
   openBlockers,
 } from './queries/tasks';
+import { rootTaskId } from './queries/tasks';
 import { runResultPhase } from './runs/collection';
 import {
   pendingTurn,
@@ -114,6 +115,7 @@ export class WorkNetwork {
     reference: string | undefined,
     signal: AbortSignal,
   ) => Promise<WorkChatSource | undefined>;
+  onAccessTaskEnded?: (endpoint: string, id: string) => void;
   onChanged?: (endpoint: string) => void;
   onBlockersChanged?: (endpoint: string, newRequest: boolean) => void;
   readTasks!: () => Promise<SceneTaskSnapshot>;
@@ -123,12 +125,18 @@ export class WorkNetwork {
   revealFile!: (file: string) => Promise<LocalFileRevealResult>;
   chooseFiles!: (mode: 'file' | 'image', title: string) => Promise<File[]>;
   permissionMode: () => PermissionMode = () => 'supervised';
+  authorizeDirectory?: (
+    directory: string,
+    signal: AbortSignal,
+    sceneId?: string,
+  ) => Promise<boolean>;
   confirmCommand!: (
     title: string,
     detail: string,
     signal: AbortSignal,
     livePermissionMode: boolean,
     sceneId?: string,
+    resource?: { key: string; level: 'read' | 'write' | 'manage' },
   ) => Promise<boolean>;
   chooseProject!: () => Promise<string | null>;
   chooseAgentExecutable?: (name: string) => Promise<string | null>;
@@ -207,9 +215,12 @@ export class WorkNetwork {
 
   async approvalContext(endpoint: string, taskId: string) {
     const { items, pending } = await this.state.items.read(endpoint);
-    const owner = workRunOwner(items, taskId);
+    const snapshot = await this.readTasks();
+    const root = rootTaskId(taskId, new Map(snapshot.tasks.map((row) => [row.id, row])));
+    const owner = workRunOwner(items, root) ?? workRunOwner(items, taskId);
     return {
       taskTitle: owner?.title,
+      accessTask: owner?.id ?? root,
       sceneId:
         pending.findLast((run) => run.taskId === taskId)?.sceneId ??
         (owner && workRunScene(owner, taskId)),

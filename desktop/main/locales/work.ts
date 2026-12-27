@@ -456,8 +456,8 @@ export const messages = {
     zh: '通过 portal_exec 调用 heart-portal work --help 或 @work cli --help。命令组和具体动作都支持 --help。',
   },
   directoryHelp: {
-    en: 'add-project {"name":"…","goal_id":"…","directory":"<absolute path>","create_directory":true}. Omit create_directory for an existing folder. A new folder needs an existing parent. “Full access” registers it directly. “Ask every time” requests confirmation.',
-    zh: 'add-project {"name":"…","goal_id":"…","directory":"<绝对路径>","create_directory":true}; 选择已有目录时省略 create_directory，创建目录时父目录须已存在。「完全访问」直接登记指定目录，「每次询问」先确认目录。',
+    en: 'add-project {"name":"…","goal_id":"…","directory":"<absolute path>","create_directory":true}. Omit create_directory for an existing folder. A new folder needs an existing parent. “Full access” registers it directly. Standard access checks the directory grant.',
+    zh: 'add-project {"name":"…","goal_id":"…","directory":"<绝对路径>","create_directory":true}; 选择已有目录时省略 create_directory，创建目录时父目录须已存在。「完全访问」直接登记指定目录，「标准访问」按目录授权范围判断。',
   },
   attachHelp: {
     en: 'attach-directory {"project_id":"…","directory":"<absolute path>","create_directory":true}. Link or create a folder for a project without one. The same permissions apply.',

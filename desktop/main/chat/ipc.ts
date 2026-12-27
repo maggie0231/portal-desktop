@@ -1,3 +1,4 @@
+import { permissionSubject } from '../portal/service-record';
 import { t } from '../locales/chat';
 import { sendDesktopEvent } from '../app/events';
 import { app, type BrowserWindow } from 'electron';
@@ -100,6 +101,7 @@ export function registerChatIpc(options: {
         (chatSessions?.list(store.connection?.endpoint) || []).map((scene) => scene.scene_id),
       ),
     () => [store.connection?.token || '', store.connection?.relaySecret || ''],
+    () => (store.connection ? permissionSubject(store.connection) : undefined),
   );
   // The existing runtime observer also sees installation completing while the
   // connection phase stays unchanged and no task ledger exists yet.

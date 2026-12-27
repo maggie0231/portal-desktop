@@ -1594,6 +1594,7 @@ function Handle($request) {
                 try {
                     $process = [System.Diagnostics.Process]::GetProcessById($window.Pid)
                     $entry = @{ name = $process.ProcessName; pid = $process.Id }
+                    if ($inputData.identify -eq $true) { $entry.executable = $process.Path }
                     if ($window.Hidden) { $entry.hasWindow = $false }
                     $apps[[string]$process.Id] = $entry
                 } catch { continue }

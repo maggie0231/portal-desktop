@@ -322,6 +322,8 @@ const api: DesktopAPI = {
     await response.arrayBuffer();
     return invoke('beings:subagent-network-result', key);
   },
+  resourceGrants: () => invoke('beings:resource-grants'),
+  editResourceGrant: (edit) => invoke('beings:edit-resource-grant', edit),
   toolApprovalPending: () => invoke('beings:tool-approval-pending'),
   answerToolApproval: (id, allowed) => invoke('beings:tool-approval-answer', id, allowed),
   prepareWorkSessionDirectory: (endpoint, sceneId, executor, projectId) =>

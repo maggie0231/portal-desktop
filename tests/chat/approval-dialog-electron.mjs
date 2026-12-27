@@ -253,7 +253,7 @@ try {
   await respond('deny', async () => {
     const id = await pendingId();
     await settingsButton.click();
-    await permissionMenu.getByRole('menuitemradio', { name: /每次询问/ }).click();
+    await permissionMenu.getByRole('menuitemradio', { name: /标准访问/ }).click();
     await permissionMenu.waitFor({ state: 'hidden' });
     assert.equal(await pendingId(), id);
     await deny.click();
@@ -588,7 +588,7 @@ try {
         assert.equal((await page.evaluate(() => window.beings.snapshot())).settings.permissionMode, 'full-access');
         const restore = requestApproval();
         await allow.waitFor();
-        await chooseMode(/每次询问/);
+        await chooseMode(/标准访问/);
         await deny.click();
         await restore;
         await dialog.waitFor({state:'hidden'});
@@ -651,7 +651,7 @@ try {
     assert(!replies.has(currentCall));
     const currentFile = path.join(temporary, current + '.txt');
     await assert.rejects(readFile(currentFile), { code: 'ENOENT' });
-    if (decision === 'deny') await chooseMode(/每次询问/);
+    if (decision === 'deny') await chooseMode(/标准访问/);
     await (decision === 'deny' ? deny : allow).click();
     await waitFor(() => replies.has(currentCall), 'Original Rust call did not settle');
     if (decision === 'deny') {

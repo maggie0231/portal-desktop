@@ -8,11 +8,26 @@ export async function authorizeCapability(
   plan: CapabilityPlan,
   toolApproval: ToolApproval,
   settings: { allowExec: boolean; permissionMode: PermissionMode },
+  authorizeResource?: (key: string, label: string) => Promise<unknown>,
 ) {
   if (plan.effect === 'discover') return;
   if (plan.effect === 'execute' && (!plan.allowExec || !settings.allowExec))
     throw new Error(t('executionDisabled'));
   const supervised = settings.permissionMode === 'supervised';
+  if (authorizeResource) {
+    if (plan.businessConfirmation === 'domain')
+      return supervised ? undefined : ('full-access' as const);
+    // Work validates actual resource changes at the operation boundary.
+    if (!supervised || plan.capability === 'work' || plan.capability === 'context') return;
+    const input = plan.input as Record<string, unknown> | undefined;
+    if (plan.capability === 'plugins' && typeof input?.plugin === 'string') {
+      await authorizeResource(JSON.stringify([plan.capability, input.plugin]), input.plugin);
+    } else if (plan.effect === 'destructive') {
+      const id = String(input?.scene_id ?? request.sceneId);
+      await authorizeResource(JSON.stringify([plan.operation, id]), id);
+    }
+    return;
+  }
   if (plan.businessConfirmation === 'domain')
     return !supervised && !plan.supervised ? ('full-access' as const) : undefined;
   if (!supervised && !plan.supervised) return;

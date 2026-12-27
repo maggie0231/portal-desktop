@@ -83,3 +83,19 @@ it('saving full access releases only the matching computer operation when its ex
   dialogs.answer(dialogs.current()!.id, false);
   expect(await other).toBe(false);
 });
+
+it('releases pending Portal resources on full access without accepting independent adapter prompts',async()=>{
+ const dialogs=new ApprovalDialogs(vi.fn());
+ const chooseAccess=vi.fn();
+ const first=dialogs.request({...prompt(),chooseAccess});
+ const id=dialogs.current()!.id;
+ const external=dialogs.request(prompt());
+ const last=dialogs.request({...prompt(),chooseAccess});
+ expect(()=>dialogs.answer(id,true)).toThrow();
+ dialogs.releasePortalRequests();
+ await expect(Promise.all([first,last])).resolves.toEqual([true,true]);
+ expect(chooseAccess).not.toHaveBeenCalled();
+ expect(()=>dialogs.answer(id,'always')).toThrow();
+ dialogs.answer(dialogs.current()!.id,false);
+ expect(await external).toBe(false);
+});

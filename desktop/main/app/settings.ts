@@ -1,3 +1,4 @@
+import { permissionSubject } from '../portal/service-record';
 import { t } from '../locales/app';
 import { mkdir, readFile, realpath, writeFile, stat } from 'node:fs/promises';
 import {
@@ -321,8 +322,12 @@ export class SettingsStore {
   }
   async save(input: SaveSettings, persist = true, candidate?: Connection) {
     if (!input || typeof input !== 'object') throw new Error(t('invalidSettings'));
-    const mode = permissionMode(input.permissionMode ?? this.settings.permissionMode);
     const connection = candidate ?? this.resolveConnection(input);
+    const mode =
+      this.savedConnection &&
+      permissionSubject(connection) !== permissionSubject(this.savedConnection)
+        ? 'supervised'
+        : permissionMode(input.permissionMode ?? this.settings.permissionMode);
     if (!this.storage.isEncryptionAvailable())
       throw new Error(t('theSystemKeychainIsUnavailableEnable'));
     if (typeof input.workspace !== 'string' || !path.isAbsolute(input.workspace))

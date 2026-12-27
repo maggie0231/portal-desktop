@@ -12,6 +12,7 @@ export async function trashFile(
   approval: ToolApproval,
   mode: () => PermissionMode,
   trash: (file: string) => Promise<void>,
+  authorize?: (target: string, taskId?: string) => Promise<PermissionMode>,
 ) {
   const value = JSON.parse(request.args);
   const { target, arguments: input } = value;
@@ -26,7 +27,8 @@ export async function trashFile(
   if (!before.isFile()) throw new Error('Only regular files can be trashed');
   const resolved = await realpath(target);
   const supervised = mode() === 'supervised';
-  if (supervised || value.supervised) {
+  if (authorize) await authorize(resolved, value.taskId);
+  else if (supervised || value.supervised) {
     const answer = await approval.request(
       { ...request, args: JSON.stringify({ ...value, livePermissionMode: true }) },
       signal,
@@ -47,6 +49,8 @@ export async function trashFile(
     before.dev !== after.dev ||
     before.ino !== after.ino ||
     before.ctimeNs !== after.ctimeNs ||
+    before.mtimeNs !== after.mtimeNs ||
+    before.size !== after.size ||
     resolved !== (await realpath(target)) ||
     (!supervised && mode() === 'supervised')
   )

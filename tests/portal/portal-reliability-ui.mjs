@@ -139,13 +139,13 @@ try {
   await page.getByRole('button',{name:'电脑操作权限',exact:true}).click();
   await menu.waitFor();
   assert.equal(await menu.getByRole('menuitemradio').count(),2);
-  assert.equal(await menu.getByRole('menuitemradio',{name:/每次询问/}).getAttribute('aria-checked'),'true');
+  assert.equal(await menu.getByRole('menuitemradio',{name:/标准访问/}).getAttribute('aria-checked'),'true');
   await mkdir('output/playwright',{recursive:true});
   await menu.screenshot({path:'output/playwright/portal-permissions-two-options.png'});
   await menu.getByRole('menuitemradio',{name:/完全访问/}).click();
   await page.waitForFunction(()=>window.permissionMode()==='full-access');
   await page.getByRole('button',{name:'电脑操作权限',exact:true}).click();
-  await menu.getByRole('menuitemradio',{name:/每次询问/}).click();
+  await menu.getByRole('menuitemradio',{name:/标准访问/}).click();
   await page.waitForFunction(()=>window.permissionMode()==='supervised');
   await page.evaluate(()=>window.approval('first'));
   const approvalDialog=page.getByRole('dialog',{name:'此操作需要你的允许'});

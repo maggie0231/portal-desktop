@@ -22,6 +22,12 @@ type Source = Pick<InvocationContext, 'endpoint' | 'generation' | 'sceneId' | 't
 interface ComputerApprovalScope {
   turn(endpoint: string, sceneId: string): AbortSignal | undefined;
   superviseTask(): boolean;
+  authorize?(
+    key: string,
+    label: string,
+    level: 'read' | 'write',
+    context: InvocationContext,
+  ): Promise<unknown>;
 }
 
 const modifierNames = new Set([
@@ -388,6 +394,79 @@ export class PortalComputer {
     );
   }
 
+  private async authorizeApps(
+    operation: string,
+    effect: 'read' | 'execute',
+    input: Record<string, unknown>,
+    steps: ComputerStep[] | undefined,
+    snapshot: ComputerSnapshot | undefined,
+    context: InvocationContext,
+  ) {
+    const authorize = this.scope!.authorize!;
+    if (operation === 'computer.apps' || operation === 'computer.permissions') {
+      await authorize(
+        operation,
+        operation === 'computer.apps' ? t('runningApplications') : t('computerPermissionRequest'),
+        effect === 'read' ? 'read' : 'write',
+        context,
+      );
+      return;
+    }
+    // Resolve selectors locally. Never expose installation paths to the model.
+    const { apps = [] } = await this.driver.call(
+      'computer.apps',
+      { identify: true },
+      context.signal,
+    );
+    const targets: Record<string, unknown>[] = snapshot
+      ? [selector(snapshot)]
+      : steps
+        ? steps.map((step) => step.input).filter((row) => row.app)
+        : [input];
+    const approved = new Set<string>();
+    for (const row of targets) {
+      const query = String(row.app).trim();
+      const same = (value?: string) => value?.toLowerCase() === query.toLowerCase();
+      let matches = apps.filter(
+        (app) => same(app.bundle_id) || same(app.name) || query === 'pid:' + app.pid,
+      );
+      if (
+        process.platform === 'win32' &&
+        operation !== 'computer.launch' &&
+        !snapshot &&
+        (!matches.length || matches.length > 1)
+      ) {
+        const { windows = [] } = await this.driver.call(
+          'computer.windows',
+          { app: query },
+          context.signal,
+        );
+        const selected = windows.filter(
+          (w, i) =>
+            (row.window_id === undefined || row.window_id === w.id) &&
+            (row.window_index === undefined || i === row.window_index),
+        );
+        matches = apps.filter((app) => selected.some((w) => w.pid === app.pid));
+      }
+      if (!matches.length) {
+        if (query.startsWith('pid:')) throw failure('app_not_found');
+        matches = [{ pid: 0, name: query }];
+      }
+      for (const app of matches) {
+        const key = JSON.stringify(
+          app.bundle_id
+            ? ['bundle', app.bundle_id]
+            : app.executable
+              ? ['executable', app.executable]
+              : ['application', app.name],
+        );
+        if (approved.has(key)) continue;
+        await authorize(key, app.name, effect === 'read' ? 'read' : 'write', context);
+        approved.add(key);
+      }
+    }
+  }
+
   private run: RunComputer = async (operation, effect, input, context) => {
     const { endpoint, sceneId, generation, taskId } = context;
     if ((context.caller === 'subagent') !== Boolean(taskId)) throw failure('invalid_caller');
@@ -485,7 +564,13 @@ export class PortalComputer {
     );
     try {
       let allowTurn = false;
-      if (!context.fullAccess && !granted && operation !== 'computer.status') {
+      if (this.scope?.authorize && operation !== 'computer.status') {
+        if (!context.fullAccess)
+          await this.authorizeApps(operation, effect, input, steps, snapshot, {
+            ...context,
+            signal,
+          });
+      } else if (!context.fullAccess && !granted && operation !== 'computer.status') {
         let message = effect === 'read' ? t('computerShareControls') : t('computerPerformAction');
         if (operation === 'computer.permissions') message = t('computerPermissionRequest');
         else if (process.platform === 'darwin' && operation === 'computer.launch')

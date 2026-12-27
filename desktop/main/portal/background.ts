@@ -6,6 +6,7 @@ import type { Connection } from '../chat/connection';
 import {
   contentHash,
   fingerprint,
+  permissionSubject,
   serviceLabel,
   type Service,
   type ServiceRegistration,
@@ -441,6 +442,7 @@ export class BackgroundPortal {
       runtimeId,
       ...(await this.macRegistration(previous, sourceBytes)),
       environment: {
+        HEART_PORTAL_ACCESS_SUBJECT: permissionSubject(connection),
         HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
         ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}),
       },

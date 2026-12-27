@@ -1470,8 +1470,8 @@ export const messages = {
   },
   agentAccess: { en: 'Permissions', zh: '权限' },
   agentAccessHelp: {
-    en: 'This also changes Being’s computer access. You can restrict individual agents below.',
-    zh: '与 Being 的电脑操作权限同步。可在下方单独限制智能体的权限。',
+    en: 'This also changes computer access. Built-in Pi follows Full access until you return to Standard access.',
+    zh: '与 Being 的电脑操作权限同步。内置 Pi 跟随完全访问，切回标准访问后恢复原设置。',
   },
   agentCommand: { en: 'Program path', zh: '程序路径' },
   agentChoose: { en: 'Choose file', zh: '选择文件' },
@@ -1550,8 +1550,8 @@ export const messages = {
   executorWorkspace: { en: 'Workspace write', zh: '工作区写入' },
   executorAuto: { en: 'Auto review', zh: '帮我批准' },
   executorPermissionLimit: {
-    en: 'Being is set to Ask every time. This choice cannot grant more access.',
-    zh: 'Being 当前为「每次询问」，此设置无法放宽权限。',
+    en: 'Being is set to Standard access. This choice cannot grant more access.',
+    zh: 'Being 当前为「标准访问」，此设置无法放宽权限。',
   },
   agentDefaultPolicy: { en: 'Default policy', zh: '默认策略' },
   localExecutors: { en: 'Defaults', zh: '默认设置' },

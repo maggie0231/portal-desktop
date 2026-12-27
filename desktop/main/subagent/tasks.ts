@@ -12,6 +12,7 @@ export function publicSceneTasks(
   document: unknown,
   scenes: Set<string>,
   secrets: string[] = [],
+  subject?: string,
 ): SceneTask[] {
   const tasks = (document as { tasks?: unknown })?.tasks;
   if (!Array.isArray(tasks)) return [];
@@ -20,6 +21,7 @@ export function publicSceneTasks(
       (task) =>
         task &&
         typeof task.task_id === 'string' &&
+        (task.permission_subject == null || task.permission_subject === subject) &&
         (task.scene_id == null ||
           task.scene_id === '' ||
           (typeof task.scene_id === 'string' && scenes.has(task.scene_id))) &&
@@ -140,6 +142,7 @@ export class SceneTaskObserver {
     private onChange: () => void,
     private scenes: () => Set<string>,
     private secrets: () => string[] = () => [],
+    private subject?: () => string | undefined,
   ) {}
   async configure(directory?: string) {
     if (!directory) {
@@ -213,6 +216,7 @@ export class SceneTaskObserver {
         JSON.parse(await readFile(file, 'utf8')),
         this.scenes(),
         this.secrets(),
+        this.subject?.(),
       );
       await Promise.all(
         tasks.map(async (task) => {

@@ -829,7 +829,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
     const first = await create('等待审批');
     const second = await create('下一笔操作');
     const pending = remove(first);
-    expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete');
+    expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete', {key: expect.stringContaining(first), level: 'manage'});
 
     mode = 'full-access';
     expect(JSON.parse(await remove(second))).toEqual({ id: second });
@@ -842,7 +842,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
 
     confirm.mockResolvedValueOnce(false);
     expect(JSON.parse(await network.context('imports'))).toEqual({ cancelled: true });
-    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal), false, undefined);
+    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal), false, undefined, { key: expect.stringContaining('imports'), level: 'read' });
     const goal = JSON.parse(await network.context('create-goal {"title":"网站发布"}'));
     const { project } = JSON.parse(await network.context('add-project ' + JSON.stringify({ name: '产品官网', goal_id: goal.id })));
     confirm.mockResolvedValue(false);
@@ -858,7 +858,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
     mode = 'supervised';
     confirm.mockResolvedValueOnce(true);
     expect(JSON.parse(await remove(first))).toEqual({ id: first });
-    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete');
+    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete', {key: expect.stringContaining(first), level: 'manage'});
     expect((await read(first)).status).toBe(404);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
