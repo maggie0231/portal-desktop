@@ -65,17 +65,52 @@ export function feishuEntry(
 export const localSourceId = (kit: HomeConnectorCatalogItem) =>
   kit.local_install?.source_id ||
   (kit.local_install === undefined && hasLocalRuntime(kit) ? kit.kit_id : undefined);
+// Only a unique installation receipt can authorize a catalog entry.
+export function linkedLocalKit(kit: HomeConnectorCatalogItem, localKits: LocalKit[]) {
+  const source = localSourceId(kit);
+  if (!source || !isLocalKit(kit)) return;
+  const matches = localKits.filter(({ installSource }) => {
+    if (!installSource || (installSource.sourceId && installSource.sourceId !== source))
+      return false;
+    return installSource.releaseId
+      ? installSource.releaseId === kit.release_id
+      : installSource.sourceId === source;
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 export function localKitFor(kit: HomeConnectorCatalogItem, localKits: LocalKit[]) {
   if (isFeishuEntry(kit)) return;
   const sourceId = localSourceId(kit);
-  return localKits.find(
-    (item) =>
-      item.installSource?.releaseId === kit.release_id ||
-      (sourceId && item.installSource?.sourceId === sourceId) ||
-      item.name === kit.kit_id ||
-      item.name === kit.name,
+  return (
+    linkedLocalKit(kit, localKits) ??
+    localKits.find(
+      (item) =>
+        item.installSource?.releaseId === kit.release_id ||
+        (sourceId && item.installSource?.sourceId === sourceId) ||
+        item.name === kit.kit_id ||
+        item.name === kit.name,
+    )
   );
 }
+// Home grants access per installation. A shared binding cannot isolate one account.
+export function independentAccess(
+  account: HomeConnectorAccount,
+  accounts: HomeConnectorAccount[],
+  installations: HomeConnectorInstallation[],
+) {
+  const [id] = account.installation_ids;
+  return (
+    !!account.id &&
+    !!id &&
+    account.installation_ids.length === 1 &&
+    accounts.filter((item) => item.id === account.id).length === 1 &&
+    installations.filter((item) => item.id === id && item.desired_state !== 'removed').length ===
+      1 &&
+    !accounts.some((item) => item.id !== account.id && item.installation_ids.includes(id))
+  );
+}
+
 export const localKitDetail = (kit: HomeConnectorCatalogItem): HomeConnectorDetail => ({
   name: kit.name,
   icon_url: kit.icon_url,

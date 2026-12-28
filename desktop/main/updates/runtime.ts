@@ -15,7 +15,7 @@ import { unixRunner, windowsRunner } from '../portal/runner';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
 import { readPortalJson } from '../portal/read-json';
-import { portalConfig } from '../portal/config';
+import { backgroundSettings, portalConfig } from '../portal/config';
 import {
   ensurePortalRuntime,
   installedPortalRuntime,
@@ -260,7 +260,8 @@ export class RuntimeUpdater {
     }
     // Refresh only an untouched client-generated config. Imported/edited files
     // keep their exact bytes, including an explicit screenshot opt-out.
-    const defaults = portalConfig(settings);
+    const launchSettings = backgroundSettings(settings);
+    const defaults = portalConfig(launchSettings);
     const beforeRuntimeHint = defaults.replace(/^append_system_prompt = .*\n/m, '');
     const generatedConfig =
       previous.generatedConfig !== false &&
@@ -317,7 +318,6 @@ export class RuntimeUpdater {
         path.join(previous.root, this.platform === 'win32' ? 'connection.dpapi' : 'connection.url'),
         path.join(root, this.platform === 'win32' ? 'connection.dpapi' : 'connection.url'),
       );
-      const launchSettings = { ...settings, portalConfigPath: config };
       await writeFileAtomically(
         path.join(root, this.platform === 'win32' ? 'run.ps1' : 'run.sh'),
         this.platform === 'win32'

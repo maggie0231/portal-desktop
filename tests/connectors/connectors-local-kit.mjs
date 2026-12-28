@@ -40,7 +40,14 @@ try {
     fixtureApp.openClientSettings();
   });
   const settings = page.locator('#client-settings-dialog');
+  await settings.getByRole('tab', { name: '权限管理', exact: true }).click();
+  for (const runtime of ['本地', '云端']) {
+    await settings.getByRole('button', { name: '应用 · ' + runtime, exact: true }).click();
+    await settings.getByRole('radio', { name: runtime, checked: true, exact: true }).waitFor();
+    await settings.getByRole('button', { name: '返回权限管理', exact: true }).click();
+  }
   await settings.getByRole('tab', { name: '应用', exact: true }).click();
+  await settings.getByRole('radio', { name: '全部', checked: true, exact: true }).waitFor();
   await settings.getByRole('radio', { name: '云端', exact: true }).click();
   await settings.getByRole('button', { name: '查看 Mixed Runtime 详情', exact: true }).click();
   assert(await settings.getByRole('button', { name: '连接', exact: true }).isVisible(), 'Dual-runtime kits keep their cloud connector details');
@@ -96,6 +103,17 @@ try {
       const kit = { id: 'remote-kit', name: 'Remote Kit', kind: 'kit', description: 'Remote catalog fixture' };
       return { ok: true, data: query.kind === 'kit' ? kit : { kits: [kit] }, fetchedAt: '' };
     };
+    localKitFixture.access = { id: 'installed-local', revision: 3, enabled: true };
+    fixtureApp.api.kitAccess = async (directory, change) => {
+      if (directory !== '/fixture/kits/local-kit') throw new Error('Unexpected installation');
+      const access = localKitFixture.access;
+      if (change) {
+        if (change.id !== access.id || change.revision !== access.revision) throw new Error('Stale');
+        access.enabled = change.enabled;
+        access.revision++;
+      }
+      return structuredClone(access);
+    };
     fixtureApp.api.deleteKit = async name => { localKitFixture.installed = false; return { deleted: true, name }; };
     fixtureApp.api.prepareKit = async (id, releaseId) => {
       localKitFixture.prepared.push({id, releaseId});
@@ -111,6 +129,8 @@ try {
   assert.deepEqual(await localPage.evaluate(() => localKitFixture.appDetailReads), ['Local Kit']);
   await localSettings.getByRole('button', { name: '1 个工具', exact: true }).click();
   await localSettings.getByText('declared_search', { exact: true }).waitFor();
+  const localAccess = localSettings.getByRole('switch', { name: '允许使用此应用', exact: true });
+  assert.equal(await localAccess.count(), 0);
   const beforeFocus = await localPage.evaluate(() => localKitFixture.catalogReads);
   await localPage.evaluate(() => window.dispatchEvent(new Event('focus')));
   await localSettings.getByText(`Catalog revision ${beforeFocus + 1}`, { exact: true }).waitFor();
@@ -171,6 +191,10 @@ try {
   await localPage.evaluate(() => { localKitFixture.tools = [{name: 'local_search', description: 'Installed tool'}]; window.dispatchEvent(new Event('focus')); });
   await localSettings.getByRole('button', { name: '1 个工具', exact: true }).click();
   await localSettings.getByText('local_search', { exact: true }).waitFor();
+  await localAccess.uncheck();
+  assert.deepEqual(await localPage.evaluate(() => localKitFixture.access), { id: 'installed-local', revision: 4, enabled: false });
+  await localAccess.check();
+  assert.equal(await localPage.evaluate(() => localKitFixture.access.revision), 5);
   assert.equal(await localSettings.getByText('declared_search', { exact: true }).count(), 0, 'Installed details show the actual local tools');
   await localPage.setViewportSize({width:1280,height:860});
   await localSettings.screenshot({path:'output/playwright/connectors-local-inline.png'});
@@ -184,6 +208,22 @@ try {
   assert.deepEqual(await localPage.evaluate(() => localKitFixture.townCalls), [], 'Deleting a local Kit does not reload Grove');
   assert(await localSettings.isVisible(), 'Uninstall remains inside settings');
   assert.equal(await localPage.evaluate(() => fixtureApp.view), previousView);
+  await localPage.evaluate(() => {
+    const read = fixtureApp.api.localKits;
+    localKitFixture.installed = true;
+    fixtureApp.api.localKits = async () => {
+      const inventory = await read();
+      delete inventory.kits[0].installSource;
+      return inventory;
+    };
+  });
+  await localSettings.getByRole('button', { name: '返回应用', exact: true }).click();
+  await localSettings.locator('summary').filter({ hasText: 'local-kit' }).click();
+  await localAccess.uncheck();
+  assert.equal(await localPage.evaluate(() => localKitFixture.access.enabled), false);
+  await localSettings.getByRole('button', { name: '查看 Local Kit 详情', exact: true }).click();
+  await localSettings.getByText('已安装到本机', { exact: true }).waitFor();
+  assert.equal(await localAccess.count(), 0, 'The same name alone cannot authorize a catalog switch');
   assert.deepEqual(errors, []);
   console.log('PASS: local focus isolation, local inventory failure/retry, blocked history and disabled catalog installation guards.');
 } finally {

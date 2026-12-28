@@ -5,7 +5,7 @@ export interface StreamEvent {
   data: string;
 }
 
-/** One decoder per response. Incomplete frames are discarded with the reader. */
+/** Decode Heart streams in both the desktop proxy and the chat reader. */
 export class ChatEventDecoder {
   private readonly decoder = new TextDecoder();
   private events: StreamEvent[] = [];

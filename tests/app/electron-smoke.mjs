@@ -402,7 +402,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (background.enabled) {
     backgroundTest = true;
     const beforeBackground = handshakeCount;
-    await restored.evaluate(async () => { const { settings } = await window.beings.snapshot(); await window.beings.save({ ...settings, backgroundEnabled: true, permissionMode: 'full-access' }); });
+    if ((await restored.evaluate(() => window.beings.snapshot())).settings.permissionMode !== 'full-access') {
+      const changing = restored.evaluate(() => window.beings.setToolApprovalMode(undefined, 'full-access'));
+      await restored.getByRole('button', { name: '开启完全访问', exact: true }).click();
+      await changing;
+    }
+    await restored.evaluate(async () => { const { settings } = await window.beings.snapshot(); await window.beings.save({ ...settings, backgroundEnabled: true }); });
     await restored.waitForFunction(async () => (await window.beings.snapshot()).portal.phase === 'connected', null, { timeout: 25000 });
     const backgroundSnapshot = await restored.evaluate(() => window.beings.snapshot());
     assert.equal(backgroundSnapshot.background.enabled, true);

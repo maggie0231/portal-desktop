@@ -28,7 +28,7 @@ import {
 } from './executable';
 import os from 'node:os';
 import path from 'node:path';
-import { portalConfig } from './config';
+import { backgroundSettings, portalConfig } from './config';
 import { portalMessage, readPortalSample, readPortalReady } from './status';
 import type { BackgroundState, PortalState } from '../../shared/host/portal';
 import type { Settings } from '../../shared/types';
@@ -377,11 +377,12 @@ export class BackgroundPortal {
     }
   }
   async enable(
-    settings: Settings,
+    input: Settings,
     connection: Connection,
     restart = false,
     pendingInstall: Service[] = [],
   ) {
+    const settings = backgroundSettings(input);
     this.launcherSource = settings.portalBinary;
     if (!this.state.supported) throw new Error(this.state.message);
     this.connection = connection;

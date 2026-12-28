@@ -270,6 +270,7 @@ const api: DesktopAPI = {
   autoPairTown: (input) => invoke('beings:town-auto-pair', input),
   cancelTownPair: (requestId) => invoke('beings:town-pair-cancel', requestId),
   saveTownToken: (token) => invoke('beings:town-token', token),
+  kitAccess: (directory, change) => invoke('beings:kit-access', directory, change),
   localKits: () => invoke('beings:kits'),
   deleteKit: (name) => invoke('beings:kit-delete', name),
   importKit: () => invoke('beings:kit-import'),

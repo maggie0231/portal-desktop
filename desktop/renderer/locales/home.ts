@@ -1,6 +1,12 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  allowAccount: { en: 'Allow access through {account}', zh: '允许使用账号 {account}' },
+  accountBindingUnclear: {
+    en: 'This account has no independent installation. Access cannot be changed separately.',
+    zh: '此账号没有独立的安装记录，无法单独切换权限。',
+  },
+  appAccessPaused: { en: 'Access paused', zh: '已暂停使用' },
   feishuName: { en: 'Feishu Bot', zh: '飞书机器人' },
   feishuIntro: { en: 'Add Being to Feishu', zh: '让 Being 加入飞书' },
   fsNotConnected: { en: 'Bot not connected', zh: '机器人未接入' },

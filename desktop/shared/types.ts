@@ -66,7 +66,7 @@ export interface DesktopAPI
   dshPlugins?: import('./plugins/dsh').DshPluginAPI;
   resourceGrants?(): Promise<import('./security').ResourceGrant[]>;
   editResourceGrant?(
-    edit: { revoke: string } | { pick: 'file' | 'folder'; level: 'read' | 'write' | 'deny' },
+    edit: import('./security').ResourceGrantEdit,
   ): Promise<import('./security').ResourceGrant[]>;
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;
   answerToolApproval?(

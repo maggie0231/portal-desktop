@@ -104,6 +104,27 @@ try {
   assert(await filteredTab.evaluate(el => el === document.activeElement));
   assert.equal(await filteredTab.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
   await page.keyboard.press('Enter');
+  await page.evaluate(() => {
+    let grants = [
+      {id: 'view', kind: 'app', label: 'Viewer', level: 'read'},
+      {id: 'control', kind: 'app', label: 'Editor', level: 'write'},
+    ];
+    fixtureApp.api.resourceGrants = async () => grants;
+    fixtureApp.api.editResourceGrant = async ({revoke}) => {
+      grants = grants.filter(rule => rule.id !== revoke);
+      return grants;
+    };
+  });
+  await settings.getByRole('tab', {name: '权限管理', exact: true}).click();
+  const grantsPanel = settings.locator('#settings-panel-permissions');
+  const savedApps = grantsPanel.getByRole('heading', {name: '已保存的应用授权'});
+  await savedApps.waitFor();
+  for (const [name, access] of [['Viewer', '仅查看'], ['Editor', '查看并控制']]) {
+    const item = grantsPanel.locator('.settings-item').filter({hasText: name});
+    assert.ok((await item.innerText()).includes(access));
+    await item.getByRole('button', {name: '撤销'}).click();
+  }
+  await savedApps.waitFor({state:'hidden'});
   await settings.getByRole('tab', { name: 'Portal', exact: true }).click();
   await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   const pickWorkspace = settings.locator('[data-pick="workspace"]');

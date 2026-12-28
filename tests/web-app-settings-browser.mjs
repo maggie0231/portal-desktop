@@ -199,6 +199,7 @@ try {
   });
   await page.setViewportSize({ width: 280, height: 660 });
   assert.equal(await nav.locator('#settings-tab-shortcuts').count(), 1);
+  assert.equal(await nav.locator('#settings-tab-permissions').count(), 0);
   for (const id of ['models', 'shortcuts', 'apps', 'general']) {
     const tab = page.locator('#settings-tab-' + id);
     await tab.click();

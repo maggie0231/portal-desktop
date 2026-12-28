@@ -2,14 +2,21 @@ import { t } from './locales/common';
 export type PermissionMode = 'supervised' | 'full-access';
 export type AccessDuration = 'task' | 'request' | 'always';
 export type ResourceLevel = 'read' | 'write' | 'manage';
+export type LocationLevel = 'read' | 'write' | 'deny';
+export type ResourceGrantEdit =
+  | { revoke: string }
+  | { update: string; level: LocationLevel }
+  | { pick: 'file' | 'folder'; level: LocationLevel };
 export interface ResourceGrant {
   id: string;
   kind: 'file' | 'folder' | 'app' | 'tool' | 'work';
   label: string;
   level: ResourceLevel | 'deny';
+  readOnly?: boolean;
 }
 export interface ToolApprovalView {
-  resource?: Omit<ResourceGrant, 'id'>;
+  legacyPortal?: boolean;
+  resource?: Omit<ResourceGrant, 'id'> & { destination?: string };
   id: string;
   title: string;
   message: string;

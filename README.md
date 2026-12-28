@@ -8,7 +8,7 @@ Connect an existing Being to discuss goals, run tasks on your computer and revie
 
 1. Install the release for your platform and processor. On macOS, move the app to Applications before opening it.
 2. Choose **Connect my Being** and paste your complete Loom link. It contains credentials. Keep it out of screenshots and issue reports.
-3. Review the Portal name, workspace and tool permissions, then save and connect. The local engine and the connection to your Being have separate status indicators.
+3. Review the Portal name and workspace, then save and connect. The local engine and the connection to your Being have separate status indicators.
 4. To use Town, pair your account from the Town view. The client manages this identity separately.
 
 Reopen a closed window from the tray or Dock. Quitting stops the temporary Portal started with the client. A separately enabled background Portal can continue running. Client login startup and the background service have separate settings.
@@ -32,11 +32,27 @@ See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questi
 
 Start Portal and type `/computer use` in desktop chat for instructions. Try `/computer use Tell me the title of the current Chrome tab.` Use `/subagent /computer use` followed by a task to delegate to the built-in Pi executor.
 
-Standard access permits ordinary reads and writes in the active workspace. Approvals cover a resource and a level of access. Choose Allow for task to cover the current task, Ask every time to share access within one request, or Always allow to save it for this account and Being. Manage saved grants in Portal settings.
+Standard access permits ordinary reads and writes in the active workspace. Approvals cover a resource and a level of access. Choose Allow for task to cover the current task, Ask every time to share access within one request, or Always allow to save it for this account and Being. Open **Settings → Permissions** to change access mode, manage file and folder rules, or review saved app and operation grants. Access mode and resource rules take effect immediately. Under **Commands and tools**, changing command execution saves automatically and may restart Portal. Use the shortcuts to browse local or cloud apps. Configure Kits and custom tools in **Settings → Portal → Local settings**.
 
-Full access releases valid pending Portal requests and applies to built-in Pi until you switch back. Explicit blocks, the execution switch, OS permissions and external AI executor policies still apply.
+When creating an ordinary file needs approval, the card shows the file name and the eligible parent folder, even when that folder will be created by the first write. All three choices cover the same scope for different durations. During that time, you can create, read and edit ordinary files in that folder and its subfolders without another prompt. Single-file grants keep their original scope. Sensitive files, explicit blocks and read-only rules retain their existing behavior.
 
-Keep the originating conversation open. Standard access asks when you use a new app or move from viewing to controlling it. Switching windows within the same grant needs no further approval. On macOS, Portal runs the native driver. In Being → Settings → Portal, check Accessibility for app control and Screen Recording for screenshots and preview. Both permissions belong to Being.
+Under **Files and folders**, scroll through saved locations and choose **Read only**, **Read and write** or **Block access** directly on a row. Change or remove a block under **Blocked access**.
+
+In **Settings → Apps**, switch access on or off for each installed local Kit or select a linked cloud account first. Switching off preserves individual tool settings. Accounts that share an installation cannot be switched independently.
+
+Approvals and refusals for the same resource carry across reply segments and tasks delegated to built-in Pi within the same turn. After a reconnect or background wake-up, the app first verifies that the same turn is active. After a successful move, the grant for the destination follows the moved file within the approved scope. If the client cannot verify the account and Being for a legacy request, it rejects the request silently.
+
+Allowing a read leaves ordinary workspace writes available. Full access temporarily suspends read-only rules added in Settings. Switching back restores those rules even if a file was replaced or a folder was rebuilt at the same path. Editing a rule preserves unrelated decisions for the current request. Re-enabling the same local installation preserves Always allow.
+
+When you switch from Standard access to Full access, the client asks for confirmation. Cancel or press Esc to keep Standard access and leave pending requests unanswered. Confirming releases valid pending and queued requests and suppresses new Portal permission cards. Full access applies to built-in Pi until you switch back. Cascading deletions and sync changes still require a separate confirmation. Within the approved scope, switching windows or using another enabled tool from the same installation reuses the grant. Explicit blocks, the execution switch, OS permissions and external AI executor policies still apply.
+
+Connections that use a separate background service can keep working with files and commands after you save full access and quit the app. At startup, the service loads enabled custom tools after verifying full access. Changing access mode keeps running tasks alive. Switching back to standard access stops further input to host processes started with full access. You can still view their logs or stop them. Home accounts continue to run in the foreground.
+
+If you quit the app with standard access, the separate background service can still report its version and connection state. It reports permissions as unverified and keeps file access and command execution disabled until the client reconnects.
+
+Blocked paths stay blocked after a file is replaced or a folder is recreated. If you have blocked paths, Portal rejects unrestricted host commands and input to host processes.
+
+Keep the originating conversation open. Standard access asks when you use a new app or move from viewing to controlling it. Switching windows within the same grant needs no further approval. On macOS, Portal runs the native driver. In Being → Settings → Permissions, check Accessibility for app control and Screen Recording for screenshots and preview. Both permissions belong to Being.
 
 With Screen Recording access, the selected window appears live at the top right of the chat on your Mac. The live feed stays on your device. A separate pointer marks actions. The preview leaves Being at its normal window level. Choose View app to switch to the shared window. By default, observations and actions also share individual screenshots with the model. Ask for controls only to skip sending screenshots while keeping the local preview. Enter passwords and codes yourself in the app. For cloud computer tasks, use `/cloud`. See [Portal Computer and permissions (Chinese)](docs/portal-computer-use.md).
 

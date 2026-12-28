@@ -1,9 +1,12 @@
+import type { ResourceAccess } from '../portal/access';
 import { t } from '../locales/chat';
 import type { ClientCommandRequest } from '../../shared/capabilities/types';
-import type { AccessDuration, ResourceGrant, PermissionMode } from '../../shared/security';
+import type { AccessDuration, PermissionMode, ToolApprovalView } from '../../shared/security';
 
 export interface ApprovalPrompt {
-  resource?: Omit<ResourceGrant, 'id'>;
+  // Trusted host classification, never derived from tool names or forwarded to the renderer.
+  portal?: boolean;
+  resource?: ToolApprovalView['resource'];
   chooseAccess?(duration: AccessDuration): void;
   title: string;
   message: string;
@@ -39,7 +42,11 @@ export class ToolApproval {
     private prompt: (input: ApprovalPrompt) => Promise<boolean>,
   ) {}
 
-  async request(request: ClientCommandRequest, signal: AbortSignal): Promise<string> {
+  async request(
+    request: ClientCommandRequest,
+    signal: AbortSignal,
+    access?: ResourceAccess,
+  ): Promise<string> {
     const mode = this.mode();
     if (signal.aborted) throw new Error(t('approvalCancelled'));
     const value = JSON.parse(request.args);
@@ -72,6 +79,9 @@ export class ToolApproval {
       2,
     );
     if (detail.length > 20000) throw new Error(t('operationTooLong'));
+    const verify = access && (await access.checkLegacy(value, signal));
+    verify?.();
+    if (this.mode() === 'full-access') return 'allow-once';
     const isolation =
       value.isolation === 'windows-lpac-offline'
         ? t('windowsSandbox')
@@ -82,8 +92,29 @@ export class ToolApproval {
             : value.isolation === 'public-web-read'
               ? t('webAccess')
               : t('localTool');
-    return this.decide(
+    const file = value.target ?? value.arguments.path;
+    const message =
+      typeof file === 'string' &&
+      [
+        'portal_file_write',
+        'portal_file_edit',
+        'portal_file_manage',
+        'portal_file_read',
+        'portal_file_list',
+        'portal_search',
+      ].includes(value.tool)
+        ? t(
+            ['portal_file_read', 'portal_file_list', 'portal_search'].includes(value.tool)
+              ? 'readResource'
+              : value.tool === 'portal_file_manage'
+                ? 'manageResource'
+                : 'writeResource',
+            { target: escapeControls(file) },
+          )
+        : t('localOperation');
+    const result = await this.decide(
       {
+        portal: true,
         command:
           value.tool === 'portal_exec' && typeof value.arguments.command === 'string'
             ? escapeControls(value.arguments.command)
@@ -105,13 +136,15 @@ export class ToolApproval {
         reason: typeof value.reason === 'string' ? value.reason : undefined,
         title: t('toolApproval'),
         tool: value.tool,
-        message: t('allowToolToRunThisOperation', { tool: value.tool }),
+        message,
         detail: isolation + detail,
         signal,
         livePermissionMode,
       },
       mode,
     );
+    if (result === 'allow-once') verify?.();
+    return result;
   }
 
   async confirm(input: ApprovalPrompt): Promise<boolean> {

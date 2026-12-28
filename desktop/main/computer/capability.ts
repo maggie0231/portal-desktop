@@ -26,7 +26,7 @@ interface ComputerApprovalScope {
     key: string,
     label: string,
     level: 'read' | 'write',
-    context: InvocationContext,
+    context: InvocationContext & { processOnly?: boolean },
   ): Promise<unknown>;
 }
 
@@ -413,11 +413,12 @@ export class PortalComputer {
       return;
     }
     // Resolve selectors locally. Never expose installation paths to the model.
-    const { apps = [] } = await this.driver.call(
-      'computer.apps',
-      { identify: true },
-      context.signal,
-    );
+    // Windows launches the registered installation even if another copy is running.
+    let expectedExecutable: string | undefined;
+    const windowsLaunch = process.platform === 'win32' && operation === 'computer.launch';
+    const { apps = [] } = windowsLaunch
+      ? {}
+      : await this.driver.call('computer.apps', { identify: true }, context.signal);
     const targets: Record<string, unknown>[] = snapshot
       ? [selector(snapshot)]
       : steps
@@ -430,15 +431,30 @@ export class PortalComputer {
       let matches = apps.filter(
         (app) => same(app.bundle_id) || same(app.name) || query === 'pid:' + app.pid,
       );
+      if (!matches.length && operation === 'computer.launch') {
+        const installed = await this.driver.call(
+          'computer.apps',
+          { identify: true, launch: query },
+          context.signal,
+        );
+        matches = (installed.apps ?? []).filter(
+          (app) => same(app.name) && (app.executable || app.bundle_id),
+        );
+        if (matches.length !== 1) throw failure('app_not_found');
+        if (windowsLaunch) {
+          if (!matches[0].executable) throw failure('app_not_found');
+          expectedExecutable = matches[0].executable;
+        }
+      }
       if (
-        process.platform === 'win32' &&
+        (process.platform === 'win32' || process.platform === 'linux') &&
         operation !== 'computer.launch' &&
         !snapshot &&
         (!matches.length || matches.length > 1)
       ) {
         const { windows = [] } = await this.driver.call(
           'computer.windows',
-          { app: query },
+          { app: query, identify: true },
           context.signal,
         );
         const selected = windows.filter(
@@ -447,24 +463,37 @@ export class PortalComputer {
             (row.window_index === undefined || i === row.window_index),
         );
         matches = apps.filter((app) => selected.some((w) => w.pid === app.pid));
+        if (!matches.length) throw failure('app_not_found');
       }
       if (!matches.length) {
         if (query.startsWith('pid:')) throw failure('app_not_found');
         matches = [{ pid: 0, name: query }];
       }
       for (const app of matches) {
+        const processOnly = process.platform === 'linux' && !app.executable && !app.bundle_id;
+        if (processOnly && !app.processIdentity) throw failure('app_not_found');
         const key = JSON.stringify(
           app.bundle_id
             ? ['bundle', app.bundle_id]
             : app.executable
-              ? ['executable', app.executable]
-              : ['application', app.name],
+              ? app.entryPoint
+                ? ['launcher', app.executable, app.entryPoint]
+                : ['executable', app.executable]
+              : processOnly
+                ? ['process', app.pid, app.processIdentity]
+                : ['application', app.name],
         );
         if (approved.has(key)) continue;
-        await authorize(key, app.name, effect === 'read' ? 'read' : 'write', context);
+        await authorize(
+          key,
+          app.name,
+          effect === 'read' ? 'read' : 'write',
+          processOnly ? { ...context, processOnly } : context,
+        );
         approved.add(key);
       }
     }
+    return expectedExecutable;
   }
 
   private run: RunComputer = async (operation, effect, input, context) => {
@@ -564,9 +593,10 @@ export class PortalComputer {
     );
     try {
       let allowTurn = false;
+      let expectedExecutable: string | undefined;
       if (this.scope?.authorize && operation !== 'computer.status') {
         if (!context.fullAccess)
-          await this.authorizeApps(operation, effect, input, steps, snapshot, {
+          expectedExecutable = await this.authorizeApps(operation, effect, input, steps, snapshot, {
             ...context,
             signal,
           });
@@ -686,7 +716,12 @@ export class PortalComputer {
         });
       else if (operation === 'computer.screenshot' || operation === 'computer.observe')
         result = await this.observe(input, signal);
-      else result = await this.driver.call(operation, input, signal);
+      else
+        result = await this.driver.call(
+          operation,
+          expectedExecutable ? { ...input, expectedExecutable } : input,
+          signal,
+        );
       signal.throwIfAborted();
       if (!this.current(context)) throw failure('inactive_scene');
       if (operation === 'computer.screenshot' && !result.screenshot)

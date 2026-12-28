@@ -3,7 +3,7 @@
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 import { WebSocketServer } from 'ws';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
@@ -239,6 +239,12 @@ try {
   assert.equal(chatRequests[0].attachments, undefined);
   // Old TOMLs cannot disable the client's controls or silently override a save.
   const imported = path.join(temporary, 'imported.toml');
+  const kitDirectory = path.join(temporary, 'kits', 'fixture');
+  await mkdir(kitDirectory, { recursive: true });
+  await writeFile(path.join(kitDirectory, 'manifest.json'), JSON.stringify({
+    name: 'fixture', version: '1.0.0', command: [process.execPath, '--version'],
+    tools: [{name: 'ping', description: 'Fixture', params: {type:'object'}}],
+  }));
   const original = `workspace = ${JSON.stringify(startupSettings.workspace)}\nkits_dir = ${JSON.stringify(path.join(temporary, 'kits'))}\nkits_enabled = false\n[tools]\nexec = false\ncustom_tools_enabled = false\nscreenshot = true\n[security]\nexec_allowlist = []\n`;
   await writeFile(imported, original);
   await page.evaluate(async portalConfigPath => {
@@ -248,14 +254,20 @@ try {
   await until(async () => (await state()).phase === 'connected');
   for (const enabled of [true, false]) {
     await openPortal();
-    await page.getByRole('button',{name:'本机配置',exact:true}).click();
+    await page.locator('#settings-tab-permissions').click();
     assert.equal(await page.locator('#screenshot-input').count(), 0);
     assert.equal(await page.locator('#exec-input').isEnabled(), true);
+    assert.equal(await page.locator('#kits-input').count(), 0);
+    const previousKits = (await page.evaluate(() => window.beings.snapshot())).settings.kitsEnabled;
+    await page.locator('#exec-input').click();
+    await page.waitForFunction(async enabled => (await window.beings.snapshot()).settings.allowExec === enabled && !document.querySelector('#exec-input').disabled, enabled);
+    assert.equal((await page.evaluate(() => window.beings.snapshot())).settings.kitsEnabled, previousKits);
+    await page.locator('#settings-tab-portal').click();
+    await page.getByRole('button',{name:'本机配置',exact:true}).click();
     assert.equal(await page.locator('#kits-input').isEnabled(), true);
-    await page.locator('#exec-input').setChecked(enabled);
     await page.locator('#kits-input').setChecked(enabled);
     await page.locator('#save-settings').click();
-    await page.waitForFunction(async enabled => (await window.beings.snapshot()).settings.allowExec === enabled && !document.querySelector('#save-settings').disabled, enabled);
+    await page.waitForFunction(async enabled => (await window.beings.snapshot()).settings.kitsEnabled === enabled && !document.querySelector('#save-settings').disabled, enabled);
     await page.locator('#close-client-settings').click();
     await page.locator('#client-settings-dialog').waitFor({ state: 'hidden' });
     await until(async () => (await state()).phase === 'connected');
@@ -268,6 +280,15 @@ try {
     const names = (await rpc('tools/list')).tools.map(tool => tool.name);
     assert.equal(names.includes('portal_exec'), enabled);
     assert.equal(names.includes('portal_kits_status'), enabled);
+    const access = change => page.evaluate(([directory, input]) => window.beings.kitAccess(directory, input), [kitDirectory, change]);
+    const choice = await access();
+    assert.equal(choice.enabled, enabled, 'An app remains paused after Portal restarts');
+    assert.equal(names.includes('fixture_ping'), enabled);
+    const updated = await access({ ...choice, enabled: !enabled });
+    assert.equal(updated.enabled, !enabled);
+    assert.equal(updated.revision, choice.revision + 1);
+    assert(!(await rpc('tools/list')).tools.some(tool => tool.name === 'fixture_ping'), 'Both runtime policy and app consent must allow the tool');
+    await assert.rejects(access({ ...choice, enabled }));
     const execution = await rpc('tools/call', { name: 'portal_exec', arguments: { command: 'echo switch-fixture' } });
     assert.equal(execution.isError === true, !enabled);
     assert.equal(await readFile(imported, 'utf8'), original);

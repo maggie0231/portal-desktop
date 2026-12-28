@@ -22,7 +22,7 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   let listener;
   window.answers=[];
   window.approval = (id, fields) => listener({...request(id), ...fields});
-  const api = {save:async settings=>({...app.snapshot,settings}),toolApprovalPending:async()=>null,onToolApproval:fn=>{listener=fn;return()=>{};},answerToolApproval:async(id,allowed)=>{
+  const api = {setToolApprovalMode:async (_id,mode)=>{app.snapshot.settings.permissionMode=mode;},snapshot:async()=>app.snapshot,toolApprovalPending:async()=>null,onToolApproval:fn=>{listener=fn;return()=>{};},answerToolApproval:async(id,allowed)=>{
     window.answers.push({id,allowed});listener(null);
     if(id==='first'){listener(request('second'));await new Promise(resolve=>window.resolveOld=resolve);}
   }};

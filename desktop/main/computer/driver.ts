@@ -40,7 +40,11 @@ export interface ComputerSnapshot {
 }
 
 export interface ComputerResult {
-  apps?: (ComputerSnapshot['app'] & { executable?: string })[];
+  apps?: (ComputerSnapshot['app'] & {
+    executable?: string;
+    entryPoint?: string;
+    processIdentity?: string;
+  })[];
   app?: ComputerSnapshot['app'];
   previewWindowId?: number;
   snapshot?: ComputerSnapshot;

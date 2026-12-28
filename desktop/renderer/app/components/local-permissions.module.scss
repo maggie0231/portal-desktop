@@ -1,0 +1,39 @@
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  button {
+    padding: var(--space-xs) var(--space-sm);
+    font-size: var(--font-xs);
+    color: var(--secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  button:hover {
+    background: var(--hover);
+  }
+}
+
+.resources {
+  margin-bottom: var(--space-xl);
+  overflow-wrap: anywhere;
+
+  :global(.settings-item-control) {
+    flex-wrap: wrap;
+    font-size: var(--font-xs);
+    color: var(--secondary);
+  }
+}
+
+:global(#client-settings-dialog) .resources .savedLocations {
+  max-height: min(18rem, 34dvh);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--utility-divider);
+  border-radius: 0;
+  background: transparent;
+}

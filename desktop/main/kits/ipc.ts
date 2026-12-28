@@ -8,9 +8,14 @@ import { deleteLocalKit, importLocalKit, kitLocation, localKits, readKit } from 
 import type { SettingsStore } from '../app/settings';
 import type { HomeKitPreparation } from '../../shared/home/api';
 import type { HomeConnectors } from '../home/connectors';
-import type { KitInstallInput } from '../../shared/host/tools';
+import path from 'node:path';
+import { permissionSubject } from '../portal/service-record';
+import { portalCapability } from '../work/portal';
+import type { WorkEndpoint } from '../work/runtime';
+import type { KitAccess, KitInstallInput } from '../../shared/host/tools';
 
 export interface KitsIpcOptions {
+  currentRuntime: () => WorkEndpoint;
   handle: RegisterHandler;
   exclusive: <T>(operation: () => Promise<T>) => Promise<T>;
   window: () => BrowserWindow | null;
@@ -19,8 +24,76 @@ export interface KitsIpcOptions {
   homeConnectors: HomeConnectors;
 }
 
+function isKitAccess(value: unknown): value is KitAccess {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    !!value.id &&
+    'revision' in value &&
+    Number.isSafeInteger(value.revision) &&
+    'enabled' in value &&
+    typeof value.enabled === 'boolean'
+  );
+}
+
 export function registerKitsIpc(options: KitsIpcOptions) {
   const { handle, exclusive, window, store, kitInstaller } = options;
+  handle('beings:kit-access', (directory: string, change?: KitAccess) =>
+    exclusive(async () => {
+      if (!store.connection) throw new Error(t('connectFirst'));
+      if (
+        typeof directory !== 'string' ||
+        !path.isAbsolute(directory) ||
+        (change !== undefined && !isKitAccess(change))
+      )
+        throw new Error(t('kitAccessUnavailable'));
+      const subject = permissionSubject(store.connection);
+      const runtime = options.currentRuntime();
+      const capability = await portalCapability(runtime);
+      const current = () =>
+        store.connection &&
+        permissionSubject(store.connection) === subject &&
+        options.currentRuntime().pid === runtime.pid;
+      if (!capability || !current()) throw new Error(t('kitAccessUnavailable'));
+      const body = change
+        ? {
+            action: 'setLocalTool',
+            kind: 'kit',
+            id: change.id,
+            revision: change.revision,
+            enabled: change.enabled,
+          }
+        : { action: 'localTools', kind: 'kit' };
+      const response = await fetch(`http://127.0.0.1:${capability.port}/api/permissions`, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${capability.token}`,
+          'X-Portal-Subject': subject,
+        },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(t('kitAccessUnavailable'));
+      const rows = await response.json();
+      const choice =
+        Array.isArray(rows) &&
+        rows.find(
+          (row) =>
+            typeof row?.directory === 'string' &&
+            path.relative(
+              directory,
+              path.resolve(runtime.workspace || runtime.directory, row.directory),
+            ) === '',
+        )?.choice;
+      if (!current() || !isKitAccess(choice) || (change && choice.id !== change.id))
+        throw new Error(t('kitAccessUnavailable'));
+      return { id: choice.id, revision: choice.revision, enabled: choice.enabled };
+    }),
+  );
   handle('beings:kits', () => localKits(store.settings));
   handle('beings:kit-delete', (name: string) =>
     exclusive(async () => {

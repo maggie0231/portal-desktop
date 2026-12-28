@@ -1,6 +1,15 @@
 import { translator } from '../../../shared/i18n';
 
 export const messages = {
+  allowLocalApp: { en: 'Allow access to this app', zh: '允许使用此应用' },
+  appAccessHint: {
+    en: 'Turning this off keeps your individual tool settings.',
+    zh: '关闭后保留各工具的权限配置。',
+  },
+  appAccessFailed: {
+    en: 'Could not sync app permissions. Check that Portal is running and try again.',
+    zh: '无法同步应用权限，请确认 Portal 正在运行后重试。',
+  },
   feedback: { zh: '问题反馈', en: 'Send feedback' },
   beingBrand: { en: 'Being', zh: 'Being' },
   rereadLetter: { en: 'Read letter again', zh: '重读来信' },

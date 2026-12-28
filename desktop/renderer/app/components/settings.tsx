@@ -32,7 +32,7 @@ import { WorkAgentSettings } from '../../work/sessions/agent-settings';
 import { AppearanceSettings } from './appearance-settings';
 import { GeneralSettings } from './general-settings';
 import { NotificationSettings } from './notification-settings';
-import { PortalComputerPermissions } from './portal-computer-permissions';
+import { LocalPermissions } from './local-permissions';
 import { PortalSettings } from './portal-settings';
 import { ShortcutSettings } from './shortcut-settings';
 
@@ -72,12 +72,18 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   const normalizedTabQuery = tabQuery.trim().toLocaleLowerCase();
   const visibleSettingsTabs = normalizedTabQuery
     ? settingsTabs.filter((item) =>
-        (item.id === 'work-agents' ? item.label + ' ' + t('agentKeywords') : item.label)
+        (item.id === 'work-agents'
+          ? item.label + ' ' + t('agentKeywords')
+          : item.id === 'permissions'
+            ? item.label + ' ' + t('permissionKeywords')
+            : item.label
+        )
           .toLocaleLowerCase()
           .includes(normalizedTabQuery),
       )
     : settingsTabs;
   const route = app.settingsRoute;
+  const [appRuntime, setAppRuntime] = useState<'local' | 'cloud'>();
   const [connectorDetail, setConnectorDetail] = useState<SettingsDetail | null>(null);
   const [browserDetail, setBrowserDetail] = useState<SettingsDetail | null>(null);
   const [modelDetail, setModelDetail] = useState<SettingsDetail | null>(null);
@@ -156,7 +162,10 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   const portalConfigOpen =
     route === 'portal' && app.settingsOpen && app.connectionSettingsSection === 'portal';
   useEffect(() => {
-    if (!open || activeTab !== 'apps') setConnectorDetail(null);
+    if (!open || activeTab !== 'apps') {
+      setConnectorDetail(null);
+      setAppRuntime(undefined);
+    }
   }, [open, activeTab]);
   // Native browser views are hidden under an open dialog. Keep the connector
   // mounted while its page is in front so setup can continue in the background.
@@ -189,7 +198,14 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
       : undefined;
   const detail: SettingsDetail | null =
     activeTab === 'apps'
-      ? connectorDetail
+      ? (connectorDetail ??
+        (appRuntime
+          ? {
+              id: appRuntime,
+              title: t('apps'),
+              back: () => void selectTab('permissions'),
+            }
+          : null))
       : activeTab === 'models'
         ? modelDetail
         : route === 'diagnostics'
@@ -248,7 +264,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     if (route === 'model' || (opening && activeTab === 'models'))
       app.openConnectionSettings('subagent');
   }, [app, open, activeTab, route]);
-  const selectTab = async (next: string) => {
+  const selectTab = async (next: string, runtime?: 'local' | 'cloud') => {
     if (busy) return;
     if (next === activeTab) {
       if (tabQuery) {
@@ -259,6 +275,8 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     }
     if (route && !(await leave())) return;
     setTabQuery('');
+    setAppRuntime(runtime);
+    if (runtime) app.chatConnectorTarget = undefined;
     setConnectorDetail(null);
     setGeneralDetail(null);
     setModelDetail(null);
@@ -414,7 +432,10 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   detailId
                     ? t('backToPlugins')
                     : t('backToLabel', {
-                        label: settingsTabs.find((item) => item.id === activeTab)?.label,
+                        label:
+                          appRuntime && !connectorDetail
+                            ? t('permissionManagement')
+                            : settingsTabs.find((item) => item.id === activeTab)?.label,
                       })
                 }
                 disabled={busy}
@@ -580,18 +601,28 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   model={app}
                   embedded
                   configuration={
-                    <>
-                      {app.api.platform === 'darwin' &&
-                        app.api.computerPermissionStatus &&
-                        app.api.requestComputerPermission && (
-                          <PortalComputerPermissions
-                            check={app.api.computerPermissionStatus}
-                            request={app.api.requestComputerPermission}
-                          />
-                        )}
-                      <PortalSettings app={app} expanded={portalConfigOpen} busy={busy} />
-                    </>
+                    <PortalSettings app={app} expanded={portalConfigOpen} busy={busy} />
                   }
+                />
+              )}
+            </div>
+            <div
+              id="settings-panel-permissions"
+              role="tabpanel"
+              aria-labelledby="settings-tab-permissions"
+              hidden={activeTab !== 'permissions'}
+            >
+              {open && activeTab === 'permissions' && (
+                <LocalPermissions
+                  app={app}
+                  busy={busy}
+                  onOpenApps={(runtime) => void selectTab('apps', runtime)}
+                  key={JSON.stringify([
+                    app.snapshot?.deliveryScope,
+                    app.snapshot?.settings.endpoint,
+                    app.snapshot?.settings.being,
+                    app.hasToken,
+                  ])}
                 />
               )}
             </div>
@@ -645,6 +676,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               {open && activeTab === 'apps' && (
                 <ConnectorSettings
                   model={app}
+                  initialRuntime={appRuntime}
                   onDetailChange={setConnectorDetail}
                   openBrowser={async (url) => {
                     await app.api.openBrowser(url);

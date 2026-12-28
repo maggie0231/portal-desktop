@@ -1,4 +1,5 @@
 import { t } from '../locales/chat';
+import { ChatEventDecoder } from '../../shared/chat/sse';
 import { chatRoutes } from '../../shared/chat/routes';
 import { llmPaths } from '../../shared/llm';
 import { createHash, randomUUID } from 'node:crypto';
@@ -62,6 +63,12 @@ export function upstreamRequest(request: Request, connection: Connection) {
   return { url: url.href, headers };
 }
 
+interface ResourceTurn {
+  stream?: string;
+  needsVerification?: boolean;
+  controller: AbortController;
+}
+
 interface ChatSend {
   key: string;
   computer: AbortController;
@@ -74,6 +81,10 @@ export class ChatProxy {
   attachmentSources?: Pick<AttachmentDownloads, 'bindSource' | 'sourcePaths'>;
   private requests = new Set<AbortController>();
   private chatSends = new Map<AbortController, ChatSend>();
+  // A queued reply or a recovered stream may outlive its HTTP request.
+  // Its resource decisions never restore the old Computer Use session.
+  private resumed = new Map<string, ResourceTurn>();
+  private probes = new Map<string, AbortController>();
   private lastWorkSource?: {
     key: string;
     reference: string;
@@ -95,6 +106,9 @@ export class ChatProxy {
     for (const controller of this.requests) controller.abort();
     this.requests.clear();
     this.chatSends.clear();
+    for (const turn of this.resumed.values()) turn.controller.abort();
+    this.resumed.clear();
+    this.probes.clear();
     this.guides.reset();
     this.lastWorkSource = undefined;
   }
@@ -121,10 +135,51 @@ export class ChatProxy {
     const turn = this.activeChatTurn(sceneKey(connection, sceneId), true);
     if (turn?.digest !== undefined && !turn.computer.signal.aborted) return turn.computer.signal;
   }
+  resourceTurn(endpoint: string, sceneId: string) {
+    const connection = this.getConnection();
+    if (connection?.endpoint !== endpoint) return;
+    const key = sceneKey(connection, sceneId);
+    const turn = this.resumed.get(key);
+    if (!turn || turn.needsVerification) return;
+    // A foreground wake loses its renderer polling when the user switches scenes.
+    const selected = typeof this.scene === 'function' ? this.scene() : this.scene;
+    if (selected?.scene_id === sceneId || this.activeChatTurn(key, true))
+      return turn.controller.signal;
+  }
+  async recoverResourceTurn(sceneId: string, signal: AbortSignal) {
+    const connection = this.getConnection();
+    if (!connection) return;
+    const key = sceneKey(connection, sceneId);
+    const current = this.resourceTurn(connection.endpoint, sceneId);
+    if (current) return current;
+    const scene = typeof this.scene === 'function' ? this.scene() : this.scene;
+    const background = scene?.scene_id === sceneId ? undefined : this.resolveScene?.(sceneId);
+    if ((background ?? scene)?.scene_id !== sceneId || this.activeChatTurn(key, true)) return;
+    const response = await this.handle(
+      new Request('beings://chat/api/stream/active', { signal }),
+      background,
+    );
+    if (!response.ok || response.status === 204) return;
+    const active = await response.json().catch(() => undefined);
+    const recovered = this.resumed.get(key);
+    if (
+      recovered?.stream &&
+      active?.scene_id === sceneId &&
+      active.finished === false &&
+      active.stream_id === recovered.stream
+    )
+      return recovered.controller.signal;
+  }
+  private retireResources(key: string) {
+    this.probes.delete(key);
+    this.resumed.get(key)?.controller.abort();
+    this.resumed.delete(key);
+  }
   endComputerTurn(endpoint: string, sceneId: string) {
     const connection = this.getConnection();
     if (connection?.endpoint !== endpoint) return;
     const key = sceneKey(connection, sceneId);
+    this.retireResources(key);
     for (const turn of this.chatSends.values()) if (turn.key === key) turn.computer.abort();
   }
   async workChatSource(
@@ -208,7 +263,7 @@ export class ChatProxy {
       this.requests.delete(controller);
     }
   }
-  async handle(request: Request): Promise<Response> {
+  async handle(request: Request, background?: ChatScene): Promise<Response> {
     const connection = this.getConnection();
     let scene = typeof this.scene === 'function' ? this.scene() : this.scene;
     if (!connection)
@@ -223,6 +278,7 @@ export class ChatProxy {
     if (expectedEndpoint && expectedEndpoint !== connection.endpoint)
       return Response.json({ error: t('conversationConnectionChanged') }, { status: 409 });
     const local = new URL(request.url);
+    if (background && local.pathname === '/api/stream/active') scene = background;
     if (
       local.protocol === 'beings:' &&
       local.hostname === 'chat' &&
@@ -336,6 +392,15 @@ export class ChatProxy {
       return Response.json({ error: t('conversationChangedRetryInTheOriginal') }, { status: 409 });
     const controller = new AbortController();
     this.requests.add(controller);
+    const probe =
+      local.pathname === '/api/stream/active' && scene
+        ? sceneKey(connection, scene.scene_id)
+        : undefined;
+    if (probe) this.probes.set(probe, controller);
+    let resource: ResourceTurn | undefined;
+    let queued = false;
+    if (local.pathname === '/api/stop' && scene)
+      this.endComputerTurn(connection.endpoint, scene.scene_id);
     const turn: ChatSend | undefined =
       isChatSend && scene
         ? { key: sceneKey(connection, scene.scene_id), computer: new AbortController() }
@@ -353,6 +418,12 @@ export class ChatProxy {
     const cleanup = () => {
       this.requests.delete(controller);
       this.chatSends.delete(controller);
+      if (probe && this.probes.get(probe) === controller) this.probes.delete(probe);
+      if (turn && resource && !queued && this.resumed.get(turn.key) === resource) {
+        // EOF can hand off to replay. Reuse only after confirming the same live stream.
+        if (resource.stream) resource.needsVerification = true;
+        else this.retireResources(turn.key);
+      }
       turn?.computer.abort();
       request.signal.removeEventListener('abort', abort);
     };
@@ -522,6 +593,10 @@ export class ChatProxy {
         upstream.headers.set('content-type', 'application/json');
       }
       stage = 'headers';
+      if (turn && !turn.computer.signal.aborted) {
+        resource = { controller: new AbortController() };
+        this.resumed.set(turn.key, resource);
+      }
       const response = await this.fetchUpstream(upstream.url, {
         method: request.method,
         headers: upstream.headers,
@@ -532,6 +607,44 @@ export class ChatProxy {
         signal: controller.signal,
       });
       clearTimeout(timeout);
+      queued = response.status === 202;
+      if (probe && response.ok && scene) {
+        const active =
+          response.status === 204
+            ? undefined
+            : await response
+                .clone()
+                .json()
+                .catch(() => undefined);
+        if (
+          !controller.signal.aborted &&
+          this.probes.get(probe) === controller &&
+          !this.computerTurn(connection.endpoint, scene.scene_id)
+        ) {
+          if (
+            response.status === 204 ||
+            (active?.scene_id === scene.scene_id && active.finished === true)
+          ) {
+            this.retireResources(probe);
+          } else if (
+            active?.scene_id === scene.scene_id &&
+            active.finished === false &&
+            typeof active.stream_id === 'string' &&
+            active.stream_id
+          ) {
+            const prior = this.resumed.get(probe);
+            if (prior && !prior.stream) prior.stream = active.stream_id;
+            else if (!prior || prior.stream !== active.stream_id) {
+              this.retireResources(probe);
+              this.resumed.set(probe, {
+                stream: active.stream_id,
+                needsVerification: !!background,
+                controller: new AbortController(),
+              });
+            } else prior.needsVerification = !!background;
+          }
+        }
+      }
       if (!response.ok || response.status === 202) turn?.computer.abort();
       guide?.finish(response.ok);
       if (!response.ok) logFailure('upstream', chatHttpFailure(response.status), response.status);
@@ -545,6 +658,36 @@ export class ChatProxy {
         return new Response(null, { status: response.status, headers });
       }
       const reader = response.body.getReader();
+      const events = resource && response.ok && !queued ? new ChatEventDecoder() : undefined;
+      const observe = (bytes: Uint8Array) => {
+        if (!turn || !events || !resource || this.resumed.get(turn.key) !== resource) return;
+        for (const { event, data } of events.push(bytes)) {
+          // message_stop ends a segment. The same request can still call tools.
+          if (event === 'error') {
+            this.retireResources(turn.key);
+            return;
+          }
+          if (event !== 'meta') continue;
+          let meta;
+          try {
+            meta = JSON.parse(data);
+          } catch {
+            continue;
+          }
+          if (
+            typeof meta?.stream_id !== 'string' ||
+            !meta.stream_id ||
+            (meta.scene_id && meta.scene_id !== scene?.scene_id)
+          )
+            continue;
+          if (resource.stream && resource.stream !== meta.stream_id) {
+            this.retireResources(turn.key);
+            resource = { controller: new AbortController() };
+            this.resumed.set(turn.key, resource);
+          }
+          resource.stream = meta.stream_id;
+        }
+      };
       return new Response(
         new ReadableStream({
           async pull(stream) {
@@ -553,7 +696,10 @@ export class ChatProxy {
               if (result.done) {
                 cleanup();
                 stream.close();
-              } else stream.enqueue(result.value);
+              } else {
+                observe(result.value);
+                stream.enqueue(result.value);
+              }
             } catch (error) {
               const { failure, code } = chatNetworkFailure(error, controller.signal);
               logFailure('client', failure, response.status, code);

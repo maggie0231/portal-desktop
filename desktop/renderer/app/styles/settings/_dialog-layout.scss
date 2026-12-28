@@ -86,14 +86,10 @@
   gap: 12px;
 }
 
-#client-settings-dialog .settings-item-list > .settings-item,
-#client-settings-dialog .permission-settings-section {
+#client-settings-dialog .settings-item-list > .settings-item {
   border: 1px solid var(--line);
   border-radius: var(--radius-surface);
   background: var(--control);
-}
-
-#client-settings-dialog .settings-item-list > .settings-item {
   min-height: 72px;
   padding: 18px 20px;
   border-bottom: 0;
@@ -110,11 +106,6 @@
 
 #client-settings-dialog .settings-group h3 {
   margin: 12px 0 6px;
-}
-
-#client-settings-dialog .permission-settings-section {
-  margin: 0;
-  padding: 18px 20px;
 }
 
 #client-settings-dialog .settings-inline-body :is(.portal-card, .settings-page-link, .llm-current) {

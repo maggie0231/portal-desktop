@@ -1,0 +1,20 @@
+.access {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+
+  small {
+    display: block;
+    margin-top: 4px;
+    font-size: var(--font-xs);
+    color: var(--secondary);
+  }
+
+  input {
+    flex-shrink: 0;
+  }
+}

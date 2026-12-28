@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {build} from 'esbuild';
+import {pathToFileURL} from 'node:url';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
 import os from 'node:os';
@@ -57,6 +59,8 @@ async function waitFor(predicate, message) {
 try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const launch = () => launchDesktop({ executablePath, env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile } });
+  const workspace=path.join(temporary,'workspace');
+  await mkdir(workspace);
   const endpoint = 'http://127.0.0.1:' + server.address().port + '/approval-fixture';
   app = await launch();
   await (await app.firstWindow()).getByRole('button', { name: '连接我的 Being' }).waitFor();
@@ -67,7 +71,7 @@ try {
   app = undefined;
   await writeFile(path.join(profile, 'connection.json'), JSON.stringify({
     version: 1, credential, settings: {
-      workspace: temporary, portalName: 'approval-fixture', autoStart: false, backgroundEnabled: false,
+      workspace, portalName: 'approval-fixture', autoStart: false, backgroundEnabled: false,
       allowExec: process.platform === 'darwin', kitsEnabled: false, permissionMode: 'supervised',
     },
   }));
@@ -88,7 +92,7 @@ try {
 
   if (process.platform === 'darwin') {
     await page.keyboard.press('Meta+,');
-    await page.locator('#settings-tab-portal').click();
+    await page.locator('#settings-tab-permissions').click();
     const panel = page.locator('[aria-labelledby="portal-computer-permissions-heading"]');
     await panel.waitFor();
     assert.match(await panel.innerText(), /添加当前运行的 Being\.app/);
@@ -126,10 +130,27 @@ try {
   }
 
   const { port, token } = JSON.parse(await readFile(path.join(profile, '.portal-client.json'), 'utf8'));
+  const module = path.join(temporary, 'scope.cjs');
+  await build({
+    stdin: {
+      resolveDir: process.cwd(),
+      contents:
+        "export {permissionSubject} from './desktop/main/portal/service-record';export {parseConnection} from './desktop/main/chat/connection';",
+    },
+    platform: 'node',
+    bundle: true,
+    outfile: module,
+  });
+  const {
+    default: { permissionSubject, parseConnection },
+  } = await import(pathToFileURL(module));
+  const accessSubject = permissionSubject(
+    parseConnection(endpoint + '/?token=approval-test-token'),
+  );
   const requestApproval = async (livePermissionMode = true) => {
     const response = await fetch('http://127.0.0.1:' + port + '/command', {
       method: 'POST', headers: { authorization: 'Bearer ' + token },
-      body: JSON.stringify({ endpoint, verb: 'security-approve', args: JSON.stringify({
+      body: JSON.stringify({ endpoint, accessSubject, verb: 'security-approve', args: JSON.stringify({
         tool: 'portal_file_write', taskId:'sub_report', reason:'Create report', workspace: temporary, livePermissionMode, arguments: { path: 'approval-test-payload' },
       }) }),
       signal: AbortSignal.timeout(20000),
@@ -140,9 +161,11 @@ try {
   const dialog = page.getByRole('dialog', { name: '此操作需要你的允许' });
   const allow = dialog.getByRole('button', { name: '允许这一次', exact: true });
   const deny = dialog.getByRole('button', { name: '拒绝', exact: true });
-  const settingsButton = dialog.getByRole('button', { name: '调整权限…', exact: true });
+  const settingsButton = dialog.getByRole('button', { name: '标准访问', exact: true });
   const close = dialog.getByRole('button', { name: '关闭', exact: true });
   const permissionMenu = page.getByRole('menu', { name: '电脑操作权限' });
+  const enableFullAccess = page.getByRole('dialog', { name: '开启完全访问？', exact: true })
+    .getByRole('button', { name: '开启完全访问', exact: true });
   await page.locator('#options-trigger').click();
   await page.locator('#client-settings-button').click();
   assert.equal(await page.getByRole('tab',{name:'权限与审批',exact:true}).count(),0);
@@ -388,12 +411,12 @@ try {
     } else if (message.id) replies.set(message.id, message);
   }));
   const config = path.join(temporary, 'test-portal.toml');
-  await writeFile(config, `name = "approval-fixture"\nworkspace = ${JSON.stringify(temporary)}\nkits_enabled = false\n[tools]\nexec = ${process.platform === 'darwin'}\n[subagent]\nenabled = false\n`);
+  await writeFile(config, `name = "approval-fixture"\nworkspace = ${JSON.stringify(workspace)}\nkits_enabled = false\n[tools]\nexec = ${process.platform === 'darwin'}\n[subagent]\nenabled = false\n`);
   const resources = path.resolve(path.dirname(executablePath), process.platform === 'darwin' ? '../Resources' : 'resources');
   const binary = path.join(resources, process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
   engine = spawn(binary, ['--config', config, '--connect', endpoint + '/?token=approval-test-token', '--permission-mode', 'supervised'], {
     windowsHide: true, cwd: temporary, stdio: 'ignore', env: { ...process.env, HOME: temporary, USERPROFILE: temporary,
-      HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_SUPERVISED: '1', HEART_PORTAL_CLIENT_FILE: path.join(profile, '.portal-client.json') },
+      HEART_PORTAL_ACCESS_SUBJECT:accessSubject, HEART_PORTAL_CLIENT_MANAGED: '1', HEART_PORTAL_SUPERVISED: '1', HEART_PORTAL_CLIENT_FILE: path.join(profile, '.portal-client.json') },
   });
   await waitFor(() => relay, 'Packaged Rust engine did not connect');
   let sequence = 0;
@@ -414,20 +437,20 @@ try {
     const support = JSON.parse(result.result.content[0].text);
     if (process.platform === 'darwin') assert.equal(support.authorizedHost,true);
     else assert.equal(support.available,true);
-    const observation = computer('computer.observe',{app:'Fixture-Window-Approval'},'portal_client');
+    const observation = computer('computer.apps',{});
     const inline = page.getByRole('region', { name: '此操作需要你的允许' });
     const allowTurn = inline.locator('[data-approval-action="allow-turn"]');
-    await inline.getByText(/computer\.observe · Fixture-Window-Approval/).first().waitFor();
+    await inline.getByText(/正在运行的应用/).first().waitFor();
     assert.equal(await allowTurn.count(), 0, 'A scene without a live turn cannot grant turn access');
-    if (process.platform === 'darwin') assert.match(await inline.innerText(), /截图/);
-    await inline.getByRole('button',{name:'此设备始终允许…'}).click();
+    assert.doesNotMatch(await inline.innerText(),/computer\.apps|portal_computer/);
+    await inline.locator('[data-approval-action="settings"]').click();
     await permissionMenu.getByRole('menuitemradio',{name:/完全访问/}).waitFor();
     await page.keyboard.press('Escape');
     await permissionMenu.waitFor({ state: 'hidden' });
-    assert.equal(await page.evaluate(async () => (await window.beings.toolApprovalPending()).tool), 'portal_computer');
+    assert.equal(await page.evaluate(async () => (await window.beings.toolApprovalPending()).resource.kind), 'app');
     await inline.getByRole('button', {name:'拒绝', exact:true}).click();
     await waitFor(() => replies.has(observation), 'Computer denial did not reach Portal');
-    assert.match(JSON.stringify(replies.get(observation)),/approval_denied/);
+    assert.match(JSON.stringify(replies.get(observation)),/访问已被拒绝|approval_denied/);
     await inline.waitFor({ state: 'hidden' });
     console.log('PASS: packaged Portal Computer status and desktop denial without reading a window.');
     if (process.platform === 'darwin' && support.accessibility && support.screenRecording) {
@@ -582,28 +605,27 @@ try {
         const promoted = observe();
         await inline.locator('[data-approval-action="settings"]').click();
         await permissionMenu.getByRole('menuitemradio', { name: /完全访问/ }).click();
+        await enableFullAccess.click();
         await permissionMenu.waitFor({ state: 'hidden' });
         await checkedSnapshot(promoted);
         await checkedSnapshot(observe());
         assert.equal((await page.evaluate(() => window.beings.snapshot())).settings.permissionMode, 'full-access');
-        const restore = requestApproval();
-        await allow.waitFor();
-        await chooseMode(/标准访问/);
-        await deny.click();
-        await restore;
+        assert.deepEqual(await requestApproval(), {text:'allow-once'});
+        assert.equal(await pendingId(), undefined);
+        await page.evaluate(() => window.beings.setToolApprovalMode(undefined, 'supervised'));
         await dialog.waitFor({state:'hidden'});
         console.log('PASS: selecting full access on the visible computer card released that exact operation and subsequent calls.');
       });
     }
   }
-  function requestWrite(filename, target = filename + '.txt') {
+  function requestWrite(filename, target = path.join(temporary,filename + '.txt')) {
     const id = ++sequence;
     relay.send(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call',
       params: { name: 'portal_file_write', arguments: { path: target, content: filename } } }));
     return id;
   }
   async function chooseMode(label) {
-    await settingsButton.click();
+    await dialog.locator('[data-approval-action="settings"]').click();
     await permissionMenu.getByRole('menuitemradio', { name: label }).click();
     await permissionMenu.waitFor({ state: 'hidden' });
   }
@@ -613,65 +635,69 @@ try {
   const originalSettings = await readFile(savedFile, 'utf8');
   for (const target of [savedFile, path.join(profile, 'connection.json.tmp', 'fixture'), path.join(profile, 'work-agent-connections.json')]) {
     const call = requestWrite('fixture', target);
-    await allow.click();
     await waitFor(() => replies.has(call), 'Profile boundary check did not settle');
     assert(replies.get(call).error || replies.get(call).result?.isError);
     assert.equal(await readFile(savedFile, 'utf8'), originalSettings);
     await dialog.waitFor({ state: 'hidden' });
   }
-  for (const decision of ['deny', 'allow']) {
-    const current = 'current-' + decision;
-    const currentCall = requestWrite(current);
-    await allow.waitFor();
+  const directory = path.join(temporary, 'documents');
+  await mkdir(path.join(directory, 'nested'), { recursive: true });
+  const firstFile = path.join(directory, 'initial.txt');
+  const initial = requestWrite('initial', firstFile);
+  await dialog.locator('select').waitFor();
+  const grant = await page.evaluate(() => window.beings.toolApprovalPending());
+  assert.equal(grant.resource.kind, 'folder');
+  assert.equal(path.basename(grant.resource.label), path.basename(directory));
+  assert.equal(path.basename(grant.detail), path.basename(firstFile));
+  assert.match(await dialog.innerText(), /包含子文件夹/);
+  await dialog.locator('select').selectOption('always');
+  await dialog.waitFor({ state: 'hidden' });
+  await waitFor(() => replies.has(initial), 'First write did not finish');
+  assert.equal(await readFile(firstFile, 'utf8'), 'initial');
+  const publishedBeforeReuse = (await readFile(logFile, 'utf8')).split('"event":"publish-sent"').length;
+  for (const name of ['another.txt', path.join('nested', 'third.txt')]) {
+    const target = path.join(directory, name);
+    const write = requestWrite(name, target);
+    await waitFor(() => replies.has(write), 'Approved folder prompted again');
+    assert.equal(await readFile(target, 'utf8'), name);
+  }
+  assert.equal((await readFile(logFile, 'utf8')).split('"event":"publish-sent"').length, publishedBeforeReuse);
+  console.log('PASS packaged Portal reuses folder access for sibling and nested files');
+  for (const source of ['settings', 'card']) {
+    const destination = path.join(temporary, source);
+    await mkdir(destination);
+    const filePath = name => path.join(destination, name + '.txt');
+    const current = 'current-' + source;
+    const queued = 'queued-' + source;
+    const currentCall = requestWrite(current, filePath(current));
+    await dialog.locator('select').waitFor();
     const id = await pendingId();
     assert(id);
-    // Let a second real write queue behind the visible one before switching.
-    const queuedWrite = decision === 'allow' ? requestWrite('queued') : undefined;
-    if(queuedWrite)await waitFor(async () => (await readFile(logFile,'utf8')).includes('"event":"queued","behindId":"'+id+'"'),'second write not queued');
-    await chooseMode(/完全访问/);
-    const fresh=await pendingId();
-    assert(fresh&&fresh!==id);
+    const queuedWrite = requestWrite(queued, filePath(queued));
+    const waiting=requestApproval();
+    await waitFor(async () => (await readFile(logFile,'utf8')).includes('"event":"queued","behindId":"'+id+'"'),'second write not queued');
+    const before = (await readFile(logFile,'utf8')).split('"event":"publish-sent"').length;
+    const switching = source === 'card'
+      ? chooseMode(/完全访问/)
+      : page.evaluate(() => window.beings.setToolApprovalMode(undefined, 'full-access'));
+    await enableFullAccess.click();
+    await switching;
+    await dialog.waitFor({state:'hidden'});
     await assert.rejects(page.evaluate(key=>window.beings.answerToolApproval(key,true),id));
-    assert.equal(await page.evaluate(async () => (await window.beings.snapshot()).settings.permissionMode), 'full-access');
-    const next = 'next-' + decision;
-    if (decision === 'allow') {
-      await app.evaluate(({ dialog }) => {
-        dialog.showOpenDialog = () => new Promise(resolve => {
-          globalThis.finishFixturePicker = () => resolve({ canceled: true, filePaths: [] });
-        });
-      });
-      await page.evaluate(() => { void window.beings.associateApp({ id: 'fixture', name: 'fixture' }); });
-      await waitFor(() => app.evaluate(() => Boolean(globalThis.finishFixturePicker)), 'File picker did not acquire the settings queue');
+    assert.equal((await page.evaluate(() => window.beings.snapshot())).settings.permissionMode, 'full-access');
+    assert.deepEqual(await waiting,{text:'allow-once'});
+    const next = 'next-' + source;
+    const nextCall = requestWrite(next, filePath(next));
+    for(const [call, name] of [[currentCall,current],[queuedWrite,queued],[nextCall,next]]) {
+      await waitFor(() => replies.has(call), 'Write did not finish after mode switch');
+      assert.equal(await readFile(filePath(name),'utf8'),name);
     }
-    const nextCall = requestWrite(next);
-    await waitFor(() => replies.has(nextCall), 'Next Rust call did not use the new permission mode');
-    assert.equal(await readFile(path.join(temporary, next + '.txt'), 'utf8'), next);
-    if (decision === 'allow') await app.evaluate(() => globalThis.finishFixturePicker());
-    assert.equal(await pendingId(), fresh);
-    assert(!replies.has(currentCall));
-    const currentFile = path.join(temporary, current + '.txt');
-    await assert.rejects(readFile(currentFile), { code: 'ENOENT' });
-    if (decision === 'deny') await chooseMode(/标准访问/);
-    await (decision === 'deny' ? deny : allow).click();
-    await waitFor(() => replies.has(currentCall), 'Original Rust call did not settle');
-    if (decision === 'deny') {
-      const reply = replies.get(currentCall);
-      assert(reply.error || reply.result?.isError, JSON.stringify(reply));
-      await assert.rejects(readFile(currentFile), { code: 'ENOENT' });
-    } else {
-      assert.equal(await readFile(currentFile, 'utf8'), current);
-      assert(!replies.has(queuedWrite),'Pending request bypassed the reviewer');
-      await allow.click();
-      await waitFor(() => replies.has(queuedWrite), 'Queued write did not finish');
-      assert.equal(await readFile(path.join(temporary, 'queued.txt'), 'utf8'), 'queued');
-      const alreadyRequested=requestApproval(true);
-      await allow.click();
-      assert.deepEqual(await alreadyRequested,{text:'allow-once'});
-      assert.equal(await pendingId(), undefined);
-    }
-    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(await requestApproval(),{text:'allow-once'});
+    assert.equal(await pendingId(),undefined);
+    assert.equal((await readFile(logFile,'utf8')).split('"event":"publish-sent"').length,before);
+    if(source === 'settings') await page.evaluate(() => window.beings.setToolApprovalMode(undefined, 'supervised'));
   }
-  console.log('PASS: same packaged Rust process, explicit deny and allow after promotion, next write uses saved mode while original request is pending.');
+  console.log('PASS: both mode switches release visible and queued writes without publishing another card.');
   if (hasComputer) {
     // A nonexistent, disposable selector must reach the driver without a prompt
     // after the live policy is promoted. No real window or controls are read.
@@ -681,19 +707,41 @@ try {
     assert.equal(await pendingId(), undefined);
     console.log('PASS: Portal Computer follows full access without a second permission setting.');
   }
+  const blocked=path.join(temporary,'private');
+  await mkdir(blocked);
+  await app.evaluate(({dialog},folder)=>{
+    dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});
+  },blocked);
+  const rules=await page.evaluate(()=>window.beings.editResourceGrant({pick:'folder',level:'deny'}));
+  assert.ok(rules.some(rule=>rule.level==='deny'));
+  async function expectBlocked(name,target=path.join(temporary,name+'.txt')){
+    const call=requestWrite(name,target);
+    await waitFor(()=>replies.has(call),'Blocked write did not settle: '+name);
+    assert(replies.get(call).error||replies.get(call).result?.isError,JSON.stringify(replies.get(call)));
+    await assert.rejects(readFile(target),{code:'ENOENT'});
+  }
+  await expectBlocked('live-blocked',path.join(blocked,'live.txt'));
+  assert.equal(await pendingId(),undefined);
   await app.close();
   app = undefined;
+  await assert.rejects(readFile(path.join(profile,'.portal-client.json')),{code:'ENOENT'});
   const offline = requestWrite('after-desktop-quit');
   await waitFor(() => replies.has(offline), 'Background write did not finish after Desktop quit');
+  assert(!replies.get(offline).error&&!replies.get(offline).result?.isError,JSON.stringify(replies.get(offline)));
   assert.equal(await readFile(path.join(temporary, 'after-desktop-quit.txt'), 'utf8'), 'after-desktop-quit');
   const saved = JSON.parse(await readFile(savedFile, 'utf8'));
+  await expectBlocked('offline-blocked',path.join(blocked,'offline.txt'));
+  await expectBlocked('profile',path.join(profile,'new-file.txt'));
+  await writeFile(savedFile, JSON.stringify({...saved,settings:{...saved.settings,permissionMode:'supervised'}}));
+  await expectBlocked('standard');
+  await writeFile(savedFile, JSON.stringify({...saved,settings:{...saved.settings,endpoint:endpoint+'/other'}}));
+  await expectBlocked('different-endpoint');
+  await writeFile(savedFile, JSON.stringify({...saved,fullAccessProof:Buffer.alloc(32).toString('base64')}));
+  await expectBlocked('invalid-proof');
   delete saved.fullAccessProof;
   await writeFile(savedFile, JSON.stringify(saved));
-  const unsigned = requestWrite('unsigned-mode');
-  await waitFor(() => replies.has(unsigned), 'Unsigned permission fixture did not settle');
-  assert(replies.get(unsigned).error || replies.get(unsigned).result?.isError);
-  await assert.rejects(readFile(path.join(temporary, 'unsigned-mode.txt')), { code: 'ENOENT' });
-  console.log('PASS: next write while a settings transaction is blocked, background write after Desktop quit, unsigned full-access setting fails closed.');
+  await expectBlocked('unsigned-mode');
+  console.log('PASS: background write after Desktop quit; denied paths, standard access, other endpoint and invalid or missing proofs blocked.');
 
   let log;
   const fields = (event, id) => '"event":"' + event + '","id":"' + id + '"';

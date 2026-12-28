@@ -66,6 +66,7 @@ export function WebSettings({
     (item) =>
       (town || (item.id !== 'town' && item.id !== 'plugins')) &&
       item.id !== 'portal' &&
+      item.id !== 'permissions' &&
       item.id !== 'work-agents',
   );
   const selected = tabs.some((tab) => tab.id === requestedTab) ? requestedTab : 'general';

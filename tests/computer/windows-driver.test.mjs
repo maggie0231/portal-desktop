@@ -158,13 +158,21 @@ $ErrorActionPreference='Stop'
 $tokens=$null; $errors=$null
 $tree=[System.Management.Automation.Language.Parser]::ParseFile($env:PORTAL_COMPUTER_TEST_SCRIPT,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-$names=@('Fail','Consume-Observation','Save-Observation','Find-LaunchTarget','Get-LaunchResult','Open-RunningApp','Assert-InputAllowed','Assert-Window','Get-Windows','Assert-Foreground')
+$names=@('Fail','Consume-Observation','Save-Observation','Find-LaunchTarget','Get-ApplicationIdentity','Launch-App','Get-LaunchResult','Open-RunningApp','Assert-InputAllowed','Assert-Window','Get-Windows','Assert-Foreground')
 foreach ($function in $tree.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $names},$false)) { Invoke-Expression $function.Extent.Text }
 function Expect-Error($code, $run) {
   try { & $run; throw 'The operation unexpectedly succeeded' } catch {
     if (-not $_.Exception.Message.StartsWith($code+'|')) { throw }
   }
 }
+$script:launchers=@{}
+$proc = @{ Id=17; Path='delegated-image'; StartTime=[DateTime]::UtcNow }
+$script:launchers[$proc.Id] = @{ started=$proc.StartTime; image=$proc.Path; launcher='verified-installation' }
+if ((Get-ApplicationIdentity $proc) -ne 'verified-installation') { throw 'Lost signed handoff' }
+$proc.StartTime=$proc.StartTime.AddSeconds(1)
+if ((Get-ApplicationIdentity $proc) -ne $proc.Path) { throw 'Process id reuse inherited a launcher' }
+function Resolve-LaunchApplication($name) { return @{path='different-installation'} }
+Expect-Error target_changed { Launch-App 'app' $false 'verified-installation' }
 $script:observations=[ordered]@{}
 Save-Observation @{id='a';pid=1;windowId=1}
 Save-Observation @{id='b';pid=1;windowId=2}

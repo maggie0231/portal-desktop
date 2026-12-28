@@ -106,7 +106,7 @@ try {
     assert.equal(await select.inputValue(), language);
     await page.screenshot({ animations: 'disabled', scale: 'css', path: 'test-results/language-desktop-' + language + '.png' });
     async function checkEnglishSettings() {
-      for (const id of ['portal', 'town', 'work-agents', 'models', 'appearance', 'shortcuts', 'apps', 'plugins', 'general']) {
+      for (const id of ['portal', 'town', 'work-agents', 'models', 'permissions', 'appearance', 'shortcuts', 'apps', 'plugins', 'general']) {
         await page.locator('#settings-tab-' + id).click();
         const panel = page.locator('#settings-panel-' + id);
         await panel.waitFor({ state: 'visible' });

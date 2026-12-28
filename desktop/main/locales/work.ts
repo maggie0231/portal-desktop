@@ -1,6 +1,34 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  syncSelection: {
+    en: 'Replace the current selection with {projects} projects and {tasks} sessions. Unselected entries will no longer sync.',
+    zh: '将同步范围改为 {projects} 个项目、{tasks} 个会话，未选中的内容将停止同步。',
+  },
+  syncStart: {
+    en: 'Start syncing {projects} projects and {tasks} sessions.',
+    zh: '开始同步 {projects} 个项目、{tasks} 个会话。',
+  },
+  syncStop: {
+    en: 'Stop syncing {projects} projects and {tasks} sessions.',
+    zh: '停止同步 {projects} 个项目、{tasks} 个会话。',
+  },
+  importVisibility: {
+    en: 'Read the names of local projects and sessions available to sync. This does not start syncing.',
+    zh: '查看本机可同步的项目和会话列表。此操作不会开始同步。',
+  },
+  enableWorkAgent: { en: 'Enable {name} for local tasks.', zh: '启用「{name}」执行本机任务。' },
+  disableWorkAgent: {
+    en: 'Disable {name} for local tasks.',
+    zh: '停用「{name}」，不再用它执行本机任务。',
+  },
+  connectWorkAgent: {
+    en: 'Set up a connection to {name} on this device.',
+    zh: '在本机配置「{name}」的连接。',
+  },
+  workRetry: { en: 'Retry the blocked operation', zh: '重试受阻的操作' },
+  workIgnore: { en: 'Ignore the blocker', zh: '忽略这次阻塞' },
+  workAbandon: { en: 'Abandon the blocked operation', zh: '放弃受阻的操作' },
   workspaceBusy: {
     en: 'Work is running or the workspace is changing. Retry when it finishes.',
     zh: '事项正在执行或工作目录正在切换，请在完成后重试。',

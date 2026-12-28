@@ -141,17 +141,6 @@
   padding: 24px 24px 20px;
 }
 
-.headerIcon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: var(--radius-lg);
-  background: var(--selected);
-  border: 1px solid var(--line);
-}
-
 .header h2 {
   margin: 0;
   font-size: var(--font-lg);
@@ -166,27 +155,11 @@
   color: var(--secondary);
 }
 
-.header > button {
-  margin-left: auto;
-  background: none;
-  border: 0;
-  color: var(--muted);
-  font-size: var(--font-xl);
-  cursor: pointer;
-}
-
 .body {
   padding: 0 24px 20px;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-}
-
-.note {
-  color: var(--muted);
-  font-size: var(--font-caption);
-  line-height: var(--lh-reading);
-  margin: 10px 0 0;
 }
 
 .footer {
@@ -222,6 +195,53 @@
   padding-left: 0;
 }
 
+.approval .footer {
+  min-width: 0;
+  border: 0;
+  padding: 2px 0 0;
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: stretch;
+    gap: 8px;
+    max-width: 100%;
+  }
+
+  button {
+    min-height: 34px;
+    padding: 6px 14px;
+    font: 500 var(--font-sm) / 20px var(--font-sans);
+    border-radius: var(--radius-md);
+
+    @media (pointer: coarse) {
+      min-height: 44px;
+    }
+  }
+  button.manage {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0 auto 0 -6px;
+    padding: 6px;
+    color: var(--secondary);
+    background: transparent;
+    border: 0;
+    font-size: var(--font-xs);
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+  button:not(:global(.primary)):hover {
+    background: var(--hover);
+  }
+  button:global(.primary):enabled:hover {
+    background: var(--dialogue-hover);
+  }
+}
+
 .turnScope {
   flex: 0 0 100%;
   margin: 0 0 4px;
@@ -230,7 +250,7 @@
   line-height: var(--lh-reading);
 }
 
-.footer:has(.turnScope) button {
+.approval .footer button[data-approval-action='allow-turn'] {
   max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -250,13 +270,6 @@
   @media (forced-colors: active) {
     @include mixins.focus-ring(Highlight, 3px);
   }
-}
-
-.action {
-  display: block;
-  font-size: var(--font-sm);
-  margin-bottom: 12px;
-  font-weight: 500;
 }
 
 .request {
@@ -391,158 +404,85 @@
   outline: none;
 }
 
-section.dialog:global(#tool-approval-dialog) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+.approval {
   box-sizing: border-box;
-  width: 100%;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  overflow: visible;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
-  color: var(--dialogue-ink);
-  background: var(--dialogue-card);
-  border: 0;
-  border-radius: 16px;
-  box-shadow: none;
 
-  .approvalIntro {
-    margin: 0;
-    white-space: pre-wrap;
-    font-size: var(--font-body);
-    line-height: 1.73;
-  }
-  .approvalCard {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    padding: 14px clamp(10px, 3%, 16px);
-    background: var(--dialogue-inset);
-    border: 1px solid var(--dialogue-divider);
-    border-radius: 16px;
-  }
-
-  .header,
-  .body,
-  .footer {
-    min-width: 0;
-    padding: 0;
-  }
-  .header {
-    gap: 8px;
-    flex-wrap: wrap;
-    > div {
-      flex: 1 1 155px;
-      min-width: 0;
-    }
-    h2 {
-      font-size: 13px;
-      font-weight: 600;
-    }
-    p {
-      margin-top: 3px;
-      font-size: 12px;
-    }
-  }
-  .headerIcon {
-    align-self: flex-start;
-    width: 16px;
-    height: 20px;
-    background: transparent;
-    border: 0;
-    border-radius: 10px;
-    &::before {
-      content: '';
-      width: 16px;
-      height: 16px;
-      background: currentcolor;
-      mask: url('../assets/dialogue/shield.svg') center / contain no-repeat;
-      forced-color-adjust: none;
-    }
-  }
-  .pendingBadge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-inline-start: auto;
-    padding: 3px 11px;
-    border-radius: 13px;
-    font-size: 12px;
-    background: var(--dialogue-control);
-    &::before {
-      content: '';
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--dialogue-wait);
-    }
-  }
-  .body {
-    display: grid;
-    gap: 8px;
-    grid-template-columns: minmax(0, 1fr);
-    overflow: visible;
-  }
-  .note {
-    margin: 0;
-    color: var(--dialogue-secondary);
-    font-size: 11px;
-  }
-  .request {
-    max-height: min(28vh, 260px);
-    padding: 8px 12px;
-    background: var(--dialogue-control);
-    border-radius: 8px;
-    border: 0;
-  }
-  .footer {
-    border: 0;
-    justify-content: flex-start;
-    .note {
-      margin-inline-start: auto;
-    }
-    button {
-      min-height: 26px;
-      padding: 4px 10px;
-      font: 500 12.5px/16px var(--font-sans);
-      white-space: normal;
-      border: 0;
-      border-radius: 8px;
-      color: var(--dialogue-secondary);
-      &.manage,
-      &[data-approval-action='allow-turn'] {
-        background: var(--dialogue-card);
-        border: 1px solid var(--dialogue-edge);
-        color: var(--dialogue-ink);
-        margin: 0;
-      }
-      &:enabled:hover:not([aria-disabled='true']) {
-        background: var(--dialogue-control);
-      }
-      &:enabled:active:not([aria-disabled='true']) {
-        background: var(--dialogue-selected);
-      }
-      &:global(.primary) {
-        background: var(--dialogue-primary);
-        color: var(--dialogue-on-primary);
-      }
-      &:global(.primary):enabled:hover:not([aria-disabled='true']) {
-        background: var(--dialogue-hover);
-      }
-      &:global(.primary):enabled:active:not([aria-disabled='true']) {
-        background: var(--dialogue-pressed);
-      }
-      @media (pointer: coarse) {
-        min-height: 44px;
-      }
-    }
+  &[open] {
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding: 14px 18px 16px;
   }
   @media (forced-colors: active) {
     &,
     .footer button {
       border: 1px solid ButtonText;
+    }
+  }
+}
+
+section.approval {
+  display: grid;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  overflow: visible;
+  color: var(--dialogue-ink);
+  background: var(--dialogue-card);
+  border: 0;
+  box-shadow: none;
+}
+
+.approvalContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+
+  .request {
+    max-height: min(28vh, 260px);
+    padding: 8px 12px;
+    background: var(--dialogue-control);
+    border-radius: var(--radius-sm);
+    border: 0;
+  }
+}
+
+.approvalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+
+  h2 {
+    margin: 0;
+    font-size: var(--font-md);
+    line-height: var(--lh-reading);
+    font-weight: 500;
+    white-space: pre-wrap;
+    user-select: text;
+  }
+  p {
+    margin: 4px 0 0;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    line-height: var(--lh-reading);
+  }
+  button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 6px;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--secondary);
+    cursor: pointer;
+    &:hover {
+      background: var(--hover);
     }
   }
 }
@@ -694,18 +634,44 @@ section.dialog:global(#tool-approval-dialog) {
   box-shadow: 0 4px 16px #0002;
 }
 
-.duration {
+.dialog .footer .duration {
   display: inline-flex;
   align-items: stretch;
-  gap: 2px;
   max-width: 100%;
+  button:global(.primary) {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
   select {
-    width: 2.25rem;
-    cursor: pointer;
-    color: inherit;
-    background: transparent;
-    border: 1px solid currentColor;
-    border-radius: 6px;
-    font: inherit;
+    width: 34px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    background: var(--dialogue-primary);
+    color: var(--dialogue-on-primary);
+    border: 0;
+    border-inline-start: 1px solid color-mix(in srgb, currentcolor 30%, transparent);
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    &::picker-icon {
+      border-color: currentcolor;
+      margin-inline: 0;
+    }
+    &:hover,
+    &:open {
+      background: var(--dialogue-hover);
+    }
+    &::picker(select) {
+      position-area: block-end span-inline-start;
+      justify-self: end;
+      position-try-fallbacks:
+        flip-block,
+        flip-inline,
+        flip-block flip-inline;
+      width: max-content;
+      min-width: 132px;
+    }
+    @media (pointer: coarse) {
+      width: 44px;
+    }
   }
 }

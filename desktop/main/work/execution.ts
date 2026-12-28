@@ -34,6 +34,10 @@ export function setWorkStage(
   const followUp = item.handoff?.callback?.followUp;
   if (followUp && item.stage === 'review') followUp.closedAt ??= item.updatedAt;
   if (item.launches?.at(-1)?.status === 'queued') item.launches.pop();
+  // Reopening an item must not restore a completed dispatch's read access.
+  if (stage === 'done' || stage === 'cancelled') {
+    for (const launch of item.launches ?? []) delete launch.recovery?.deliveryInputs;
+  }
   if (acceptance) {
     item.acceptedResultId = acceptance.resultId;
     item.acceptedDeliveryVersion = acceptance.deliveryVersion;

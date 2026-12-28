@@ -197,6 +197,149 @@ describe('scene Portal identity', () => {
       expect(proxy.computerTurn(connection.endpoint, a.scene_id)).toBeUndefined();
       expect(await response.text()).toBe('receipt');
     });
+    it('retains only resource decisions for the same interrupted stream, including split metadata', async () => {
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      let id = 'first';
+      const proxy = new ChatProxy(() => connection, async url => String(url).includes('/stream/active')
+        ? Response.json({stream_id:id, scene_id:a.scene_id, finished:false})
+        : new Response(new ReadableStream({start(out){stream=out;}})), a);
+      const current = () => proxy.resourceTurn(connection.endpoint,a.scene_id);
+      const recover = async () => (await proxy.handle(new Request('beings://chat/api/stream/active'))).json();
+      const reader = (await proxy.handle(request())).body!.getReader();
+      const initial = current();
+      const computer = proxy.computerTurn(connection.endpoint,a.scene_id);
+      for (const piece of ['event: meta\ndata: {"stream_', 'id":"first"}\n\n']) {
+        stream.enqueue(new TextEncoder().encode(piece));
+        await reader.read();
+      }
+      stream.error(new Error('disconnected'));
+      await expect(reader.read()).rejects.toThrow();
+      expect(computer?.aborted).toBe(true);
+      await recover();
+      expect(current()).toBe(initial);
+      expect(initial?.aborted).toBe(false);
+      expect(proxy.computerTurn(connection.endpoint,a.scene_id)).toBeUndefined();
+      id='another';
+      await recover();
+      expect(initial?.aborted).toBe(true);
+      const second = (await proxy.handle(request())).body!.getReader();
+      const grant = current();
+      stream.enqueue(new TextEncoder().encode('event: meta\ndata: {"stream_id":"another"}\n\nevent: message_stop\ndata: {}\n\n'));
+      await second.read();
+      expect(current()).toBe(grant);
+      stream.enqueue(new TextEncoder().encode('event: meta\ndata: {"continuation":true}\n\nevent: tool_use\ndata: {}\n\n'));
+      await second.read();
+      expect(current()).toBe(grant);
+      stream.close();
+      expect((await second.read()).done).toBe(true);
+      expect(current()).toBeUndefined();
+      await recover();
+      expect(current()).toBe(grant);
+      expect(grant?.aborted).toBe(false);
+      proxy.endComputerTurn(connection.endpoint, a.scene_id);
+      expect(grant?.aborted).toBe(true);
+    });
+    it('verifies a known background reply without restoring Computer Use or changing the selected scene', async () => {
+      let active = { scene_id: a.scene_id, stream_id: 'wake', finished: false };
+      const upstream = vi.fn(async () => Response.json(active));
+      const proxy = new ChatProxy(() => connection, upstream, b, id => id === a.scene_id ? a : undefined);
+      const recover = () => proxy.recoverResourceTurn(a.scene_id, new AbortController().signal);
+      const first = await recover();
+      expect(first?.aborted).toBe(false);
+      expect(proxy.resourceTurn(connection.endpoint, a.scene_id)).toBeUndefined();
+      expect(await recover()).toBe(first);
+      expect(proxy.computerTurn(connection.endpoint, a.scene_id)).toBeUndefined();
+      expect(proxy.resourceTurn(connection.endpoint, b.scene_id)).toBeUndefined();
+      active = { ...active, stream_id: 'next' };
+      const next = await recover();
+      expect(first?.aborted).toBe(true);
+      expect(next?.aborted).toBe(false);
+      active = { ...active, finished: true };
+      expect(await recover()).toBeUndefined();
+      expect(next?.aborted).toBe(true);
+      active = { scene_id: b.scene_id, stream_id: 'foreground', finished: false };
+      expect(await recover()).toBeUndefined();
+      expect(proxy.resourceTurn(connection.endpoint, b.scene_id)).toBeUndefined();
+    });
+    it('rechecks a foreground wake after switching away and keeps decisions only for the same stream', async () => {
+      let selected = a;
+      let id = 'wake';
+      const upstream = vi.fn(async () => Response.json({scene_id: a.scene_id, stream_id: id, finished: false}));
+      const proxy = new ChatProxy(() => connection, upstream, () => selected, key => key === a.scene_id ? a : b);
+      const recover = () => proxy.recoverResourceTurn(a.scene_id, new AbortController().signal);
+      const first = await recover();
+      expect(first?.aborted).toBe(false);
+      selected = b;
+      expect(proxy.resourceTurn(connection.endpoint, a.scene_id)).toBeUndefined();
+      expect(await recover()).toBe(first);
+      id = 'next';
+      const next = await recover();
+      expect(first?.aborted).toBe(true);
+      expect(next?.aborted).toBe(false);
+      selected = a;
+      expect(await recover()).toBe(next);
+      expect(proxy.resourceTurn(connection.endpoint, a.scene_id)).toBe(next);
+      expect(proxy.computerTurn(connection.endpoint, a.scene_id)).toBeUndefined();
+    });
+    it('recovers only an active stream in the selected scene before the first poll',async()=>{
+      const upstream=vi.fn(async()=>Response.json({scene_id:a.scene_id,stream_id:'verified',finished:false}));
+      const proxy=new ChatProxy(()=>connection,upstream,a);
+      const signal=new AbortController().signal;
+      expect(await proxy.recoverResourceTurn(b.scene_id,signal)).toBeUndefined();
+      expect(upstream).not.toHaveBeenCalled();
+      const turn=await proxy.recoverResourceTurn(a.scene_id,signal);
+      expect(turn?.aborted).toBe(false);
+      expect(await proxy.recoverResourceTurn(a.scene_id,signal)).toBe(turn);
+      expect(upstream).toHaveBeenCalledOnce();
+      proxy.endComputerTurn(connection.endpoint,a.scene_id);
+      expect(turn?.aborted).toBe(true);
+      upstream.mockResolvedValueOnce(Response.json({scene_id:b.scene_id,stream_id:'other',finished:false}));
+      expect(await proxy.recoverResourceTurn(a.scene_id,signal)).toBeUndefined();
+    });
+    it('does not resurrect a completed turn from a late active-stream query',async()=>{
+      let resolve!: (response:Response)=>void;
+      const proxy = new ChatProxy(()=>connection,async()=>new Promise<Response>(r=>{resolve=r}),a);
+      const pending=proxy.handle(new Request('beings://chat/api/stream/active'));
+      await vi.waitFor(()=>expect(resolve).toBeDefined());
+      proxy.endComputerTurn(connection.endpoint,a.scene_id);
+      resolve(Response.json({stream_id:'previous',scene_id:a.scene_id,finished:false}));
+      await (await pending).json();
+      expect(proxy.resourceTurn(connection.endpoint,a.scene_id)).toBeUndefined();
+    });
+    it('reuses a fresh resource scope across a queued reply and its recovery, never the old computer grant', async () => {
+      let calls = 0;
+      let stream = 'follow-up';
+      const proxy = new ChatProxy(() => connection, async (url) => {
+        if (String(url).includes('/stream/active'))
+          return Response.json({ scene_id: a.scene_id, stream_id: stream, finished: false });
+        return ++calls === 1 ? new Response(new ReadableStream()) : new Response('queued', { status: 202 });
+      }, a);
+      const access = () => proxy.resourceTurn(connection.endpoint, a.scene_id);
+      const recover = async () => (await proxy.handle(new Request('beings://chat/api/stream/active'))).json();
+      const first = await proxy.handle(request());
+      const old = access();
+      await (await proxy.handle(request())).text();
+      const queued = access();
+      expect(old?.aborted).toBe(true);
+      expect(queued?.aborted).toBe(false);
+      expect(proxy.computerTurn(connection.endpoint, a.scene_id)).toBeUndefined();
+      await first.body!.cancel();
+      expect((await recover()).stream_id).toBe(stream);
+      expect(access()).toBe(queued);
+      stream = 'next';
+      await recover();
+      expect(queued?.aborted).toBe(true);
+      const resumed = access();
+      await recover();
+      expect(access()).toBe(resumed);
+      proxy.endComputerTurn(connection.endpoint, a.scene_id);
+      expect(resumed?.aborted).toBe(true);
+      expect(access()).toBeUndefined();
+      await (await proxy.handle(request())).text();
+      const next = access();
+      proxy.abortAll();
+      expect(next?.aborted).toBe(true);
+    });
   });
 
   it('validates Heart image blocks before forwarding the native content body', async () => {

@@ -61,6 +61,44 @@ def fail(code, message):
     raise ComputerError(code, message)
 
 
+def opens_documents(executable, options):
+    # Desktop Entry Exec field codes identify the document slot, not a script entry point.
+    from gi.repository import Gio, GLib
+    slot = 1 + len(options)
+    for app in Gio.AppInfo.get_all():
+        command = app.get_commandline()
+        if not command:
+            continue
+        parsed = safe(lambda: GLib.shell_parse_argv(command))
+        if not parsed:
+            continue
+        argv = parsed[1]
+        if len(argv) <= slot or argv[1:slot] != options or argv[slot] not in ('%f', '%F', '%u', '%U'):
+            continue
+        program = GLib.find_program_in_path(argv[0])
+        if program and os.path.realpath(program) == executable:
+            return True
+    return False
+
+
+def application_identity(proc):
+    executable = os.readlink(proc + '/exe')
+    # A script launcher and the script it runs can have different paths.
+    # Keep arguments local. Never use a document as the identity of its viewer.
+    with open(proc + '/cmdline', 'rb') as stream:
+        args = os.fsdecode(stream.read(8192)).split('\0')[1:]
+    index = next((i for i, arg in enumerate(args) if arg and not arg.startswith('-')), None)
+    if index is None:
+        return {'executable': executable}
+    entry = args[index]
+    path = entry if entry.startswith('/') else os.path.join(proc, 'cwd', entry)
+    if os.path.isfile(path) and os.access(path, os.X_OK):
+        return {'executable': executable, 'entryPoint': os.path.realpath(path)}
+    if opens_documents(executable, args[:index]):
+        return {'executable': executable}
+    return None
+
+
 def safe(fn, default=None):
     try:
         value = fn()
@@ -1344,10 +1382,27 @@ class LinuxComputer:
         if operation == 'computer.status':
             return self.backend.status()
         if operation == 'computer.apps':
-            return {'apps': [{'name': self.backend.name(app), 'pid': self.backend.pid(app)} for app in self.apps()]}
+            apps = [{'name': self.backend.name(app), 'pid': self.backend.pid(app)} for app in self.apps()]
+            if request.get('identify'):
+                for app in apps:
+                    proc = '/proc/%d' % app['pid']
+                    identity = safe(lambda: application_identity(proc))
+                    if identity:
+                        app.update(identity)
+                        continue
+                    # An ambiguous launcher can only be authorized for this process.
+                    try:
+                        app['processIdentity'] = str(os.stat(proc).st_ino)
+                    except OSError:
+                        continue
+            return {'apps': apps}
         if operation == 'computer.windows':
             app = self.select_app(request.get('app'))
-            return {'windows': [self.window_info(window) for window in self.select_windows(app)]}
+            windows = [self.window_info(window) for window in self.select_windows(app)]
+            if request.get('identify'):
+                for window in windows:
+                    window['pid'] = self.backend.pid(app)
+            return {'windows': windows}
         if operation in ('computer.observe', 'computer.screenshot'):
             return self.observe(dict(request, screenshot=True) if operation == 'computer.screenshot' else request)
         if operation not in ('computer.key', 'computer.hotkey', 'computer.drag', 'computer.click', 'computer.action',

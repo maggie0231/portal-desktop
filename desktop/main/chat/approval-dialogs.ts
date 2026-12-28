@@ -5,6 +5,7 @@ import type { ToolApprovalView } from '../../shared/security';
 
 type Pending = {
   view: ToolApprovalView;
+  portal: boolean;
   chooseAccess?: ApprovalPrompt['chooseAccess'];
   computer?: ApprovalPrompt['computer'];
   finish: (
@@ -30,14 +31,16 @@ export class ApprovalDialogs {
     if (input.signal.aborted) return Promise.reject(new Error(t('approvalCancelled')));
     const previous = this.current();
     this.owner = this.endpoint();
-    const { signal, computer, chooseAccess, ...fields } = input;
+    const { signal, computer, chooseAccess, portal, ...fields } = input;
     return new Promise((resolve, reject) => {
       const abort = () => entry.finish('aborted', new Error(t('approvalCancelled')));
       const entry: Pending = {
         computer,
+        portal: !!(portal || input.resource || chooseAccess),
         chooseAccess,
         view: {
           ...fields,
+          ...(portal ? { legacyPortal: true } : {}),
           ...(computer?.allowTurn ? { canAllowTurn: true } : {}),
           id: randomUUID(),
           requestedAt: Date.now(),
@@ -95,23 +98,23 @@ export class ApprovalDialogs {
     entry.finish('renderer', allowed === true || allowed === 'allow-turn');
   }
   releasePortalRequests() {
-    // External adapters own their own approvals even in full access.
-    for (const entry of this.pending) if (entry.chooseAccess) entry.finish('settings-change', true);
+    // Never authorize an independent adapter or a request belonging to another account.
+    this.current();
+    for (const entry of this.pending) {
+      if (entry.portal || entry.computer?.followsPortal())
+        entry.finish(
+          'settings-change',
+          entry.view.livePermissionMode ? true : new Error(t('approvalExpired')),
+        );
+    }
     this.publish(this.current());
   }
-  renewScope(fullAccessRequestId?: string) {
-    const current = this.current();
-    const pending = this.pending.values().next().value;
-    // Only the computer card whose device menu saved full access can release
-    // its own request. Other pending approvals must still be confirmed.
-    const release =
-      current && current.id === fullAccessRequestId && pending?.computer?.followsPortal();
+  renewScope() {
     for (const entry of this.pending) {
-      if (entry.view.livePermissionMode && !(release && entry === pending))
+      if (entry.view.livePermissionMode)
         entry.view = { ...entry.view, id: randomUUID(), scopeChanged: true };
     }
-    if (release && pending) pending.finish('renderer', true);
-    else this.publish(this.current());
+    this.publish(this.current());
   }
   cancel(source: 'quit' | 'settings-change') {
     if (!this.pending.size) return;

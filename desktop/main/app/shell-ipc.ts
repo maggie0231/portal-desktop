@@ -67,11 +67,11 @@ export function registerShellIpc(options: {
   handle('beings:edit-resource-grant', (edit) =>
     exclusive(async () => {
       if ('revoke' in edit && typeof edit.revoke === 'string') options.access.revoke(edit.revoke);
-      else if (
-        'pick' in edit &&
-        (edit.pick === 'file' || edit.pick === 'folder') &&
-        ['read', 'write', 'deny'].includes(edit.level)
-      ) {
+      else if (!('level' in edit) || !['read', 'write', 'deny'].includes(edit.level))
+        throw new Error(t('invalidComputerAccessPermission'));
+      else if ('update' in edit && typeof edit.update === 'string')
+        await options.access.updateLocation(edit.update, edit.level);
+      else if ('pick' in edit && (edit.pick === 'file' || edit.pick === 'folder')) {
         const connection = store.connection;
         const selected = await dialog.showOpenDialog(getWindow()!, {
           properties: [edit.pick === 'file' ? 'openFile' : 'openDirectory'],
@@ -88,25 +88,37 @@ export function registerShellIpc(options: {
   handle('beings:tool-approval-answer', (id: unknown, allowed: unknown) =>
     approvalDialogs.answer(id, allowed),
   );
-  handle('beings:tool-approval-mode', (id: unknown, mode: unknown) =>
-    exclusive(async () => {
+  handle('beings:tool-approval-mode', async (id: unknown, mode: unknown) => {
+    if (mode !== 'supervised' && mode !== 'full-access')
+      throw new Error(t('invalidComputerAccessPermission'));
+    const connection = store.connection;
+    if (mode === 'full-access' && store.settings.permissionMode !== mode) {
+      const answer = await showConfirmation(getWindow()!, {
+        title: t('confirmFullAccess'),
+        message: t('fullAccessEffects'),
+        detail: t('fullAccessDuration'),
+        buttons: [t('cancel'), t('enableFullAccess')],
+      });
+      if (answer.response !== 1) return;
+    }
+    // The connection or the original request can change while the dialog is open.
+    await exclusive(async () => {
+      if (store.connection !== connection) throw new Error(t('thisApprovalExpiredOrNoLonger'));
       const pending = approvalDialogs.current();
       if (id !== undefined && (!pending || pending.id !== id))
         throw new Error(t('thisApprovalExpiredOrNoLonger'));
       if (id !== undefined && !pending?.livePermissionMode)
         throw new Error(t('approvalModeUnsupported'));
-      if (mode !== 'supervised' && mode !== 'full-access')
-        throw new Error(t('invalidComputerAccessPermission'));
       await store.save({ ...store.settings, permissionMode: mode });
       options.revokeComputerApprovals();
       if (mode === 'full-access') approvalDialogs.releasePortalRequests();
-      else options.access.clear();
-      approvalDialogs.renewScope(
-        mode === 'full-access' && !pending?.resource ? (id as string | undefined) : undefined,
-      );
+      else {
+        options.access.clear();
+        approvalDialogs.renewScope();
+      }
       errorLog.info('approval', JSON.stringify({ event: 'permission-mode-saved', id, mode }));
-    }),
-  );
+    });
+  });
   handle('beings:local-files-check', (references: unknown) => localFiles.available(references));
   handle('beings:local-file-reveal', (reference: unknown) =>
     localFiles.reveal(reference, (file) => shell.showItemInFolder(file)),

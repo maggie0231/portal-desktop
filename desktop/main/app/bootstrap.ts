@@ -1,5 +1,6 @@
 import { HOME_SCHEME } from '../../shared/home/api';
 import { t } from '../locales/app';
+import { showConfirmation } from './confirmation';
 import { localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from './events';
 import { clearClientCache } from './cache';
@@ -376,18 +377,19 @@ export function createDesktopApplication(options: DesktopOptions) {
         return net.fetch(request, { bypassCustomProtocolHandlers: true });
       });
     }
+    const currentRuntime = () => {
+      const endpoint = store.connection?.endpoint || '';
+      const state = portal.state;
+      return {
+        directory: state.runtimePath || directory,
+        workspace: store.workspaceRoot,
+        endpoint,
+        pid: state.beingEndpoint === endpoint ? state.pid : undefined,
+      };
+    };
     const workNetwork = new WorkNetwork(
       shellURL,
-      () => {
-        const endpoint = store.connection?.endpoint || '';
-        const state = portal.state;
-        return {
-          directory: state.runtimePath || directory,
-          workspace: store.workspaceRoot,
-          endpoint,
-          pid: state.beingEndpoint === endpoint ? state.pid : undefined,
-        };
-      },
+      currentRuntime,
       (url, init) => net.fetch(url as string, init),
       path.join(directory, 'work-projects'),
     );
@@ -480,6 +482,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
       computerTurn: (endpoint, sceneId) => proxy.computerTurn(endpoint, sceneId),
+      resourceTurn: (endpoint, sceneId) => proxy.resourceTurn(endpoint, sceneId),
+      recoverResourceTurn: (sceneId, signal) => proxy.recoverResourceTurn(sceneId, signal),
       superviseComputerTask: () =>
         agentBridge.permissionSettings('internal').permission === 'supervised',
       sceneContext: (endpoint, sceneId, id) => proxy.sceneContext(endpoint, sceneId, id),
@@ -535,13 +539,11 @@ export function createDesktopApplication(options: DesktopOptions) {
       sceneId,
       turn:
         sceneId && store.connection
-          ? proxy.computerTurn(store.connection.endpoint, sceneId)
+          ? proxy.resourceTurn(store.connection.endpoint, sceneId)
           : undefined,
     });
-    workNetwork.authorizeDirectory = async (file, signal, sceneId) => {
-      await commands.access.file(file, 'write', workAccess(signal, sceneId));
-      return true;
-    };
+    workNetwork.authorizeDirectory = (file, create, signal, sceneId) =>
+      commands.access.projectDirectory(file, create, workAccess(signal, sceneId));
     workNetwork.confirmCommand = async (
       title,
       detail,
@@ -550,9 +552,20 @@ export function createDesktopApplication(options: DesktopOptions) {
       sceneId,
       resource,
     ) => {
+      if (!livePermissionMode) {
+        showWindow();
+        if (!lifecycle.window) return false;
+        const answer = await showConfirmation(
+          lifecycle.window,
+          { title, message: detail || title, buttons: [t('cancel'), title] },
+          signal,
+        );
+        return answer.response === 1;
+      }
       if (resource) {
+        const label = [title, detail].filter(Boolean).join(' · ');
         await commands.access.authorize(
-          { ...resource, label: title, kind: 'work', detail },
+          { ...resource, label, kind: 'work', message: label },
           workAccess(signal, sceneId),
         );
         return true;
@@ -855,6 +868,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       open: (url) => lifecycle.browser?.open(url),
     });
     registerKitsIpc({
+      currentRuntime,
       handle,
       exclusive,
       window: () => lifecycle.window,

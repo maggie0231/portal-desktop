@@ -102,7 +102,7 @@ Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog
 
 运行 `node tests/chat/chat-payload-memory.mjs` 验证索引释放、双向回读、工具摘要恢复、单步展开和写入失败恢复。
 
-[流解码](../desktop/renderer/chat/runtime/sse.ts)为每个响应创建独立的 `eventsource-parser`，处理跨分块的 UTF-8 与换行符。[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责游标和重放。主进程的 [Portal 后台服务](../desktop/main/portal/background.ts)管理启停与回滚，[注册记录](../desktop/main/portal/service-record.ts)、[状态读取](../desktop/main/portal/service-status.ts)、[历史清理](../desktop/main/portal/service-history.ts)和 [Windows 服务命令](../desktop/main/portal/windows-service.ts)各自独立。
+主进程和聊天页面共用的[流解码器](../desktop/shared/chat/sse.ts)为每个响应创建独立的 `eventsource-parser`，处理跨分块的 UTF-8 与换行符。[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责游标和重放。主进程的 [Portal 后台服务](../desktop/main/portal/background.ts)管理启停与回滚，[注册记录](../desktop/main/portal/service-record.ts)、[状态读取](../desktop/main/portal/service-status.ts)、[历史清理](../desktop/main/portal/service-history.ts)和 [Windows 服务命令](../desktop/main/portal/windows-service.ts)各自独立。
 
 Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后台脚本](../desktop/main/portal/runner.ts)在每次启动引擎前清除上一次的 `.portal-ready.json`。这样，轮询不会打开即将被替换的旧文件。客户端只接受 PID 和本次启动随机值都匹配的就绪记录。启动检查期间退出由当前启动流程处理，已经运行的引擎退出后才由守护程序安排重启。Home 自动启动失败后保留当前 Being 的失败记录，用户可在 Portal 设置中手动重试。手动重试成功、回滚恢复原引擎成功或退出登录时，清除对应的启动失败记录。
 
@@ -197,7 +197,7 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 ### 工具审批
 
-[主进程审批队列](../desktop/main/chat/approval-dialogs.ts)仅在内存中保留当前连接仍在等待的调用。一次展示一条，按请求 ID 答复。收起弹窗或隐藏窗口不会结束请求，重新打开时读取当前操作。权限变化后重新核对待审批请求。保存「完全访问」后，自动继续仍有效的 Portal 资源请求，外部执行器的独立审批保留。停止任务、退出或切换连接时取消，客户端不重放操作。
+[主进程审批队列](../desktop/main/chat/approval-dialogs.ts)仅在内存中保留当前连接仍在等待的调用。一次展示一条，按请求 ID 答复。收起弹窗或隐藏窗口不会结束请求，重新打开时读取当前操作。权限变化后重新核对待审批请求。切换「完全访问」时自动继续当前及排队中的有效 Portal 授权请求，过期请求结束。旧版请求也在发布前复核当前模式。外部执行器的独立审批保留。Work 级联删除、同步范围和执行器设置变更走独立操作确认。停止任务、退出或切换连接时取消，客户端不重放操作。
 
 执行器通过 [AgentAdapter](../desktop/main/agent-bridge/types.ts) 的 `confirmApproval` 请求人工确认，负责撤回调用、核对待执行操作与权限范围。Portal 在执行前重新解析文件目标，DeepSeek 重新读取工具参数。新建通过 `onCreated`，续跑通过 `AgentTurn` 返回可选的 `WorkRunPolicy`，仅供显示实际策略。
 
@@ -207,7 +207,25 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 [本地能力审批](../desktop/main/capabilities/policy.ts)按已解析的操作区分发现、读取、写入、执行和删除。静态目录和帮助不访问用户数据。内部查询、启动和派发不单独审批。Work 删除和目录访问按实际目标判定。保留的用户命令和结构化调用都经过同一个能力运行时。连接切换时递增请求代次并取消等待，已提交的写入通过回执核对。来源会话由传输元数据指定，旧调用缺失元数据时只能引用已知会话。后台进程按来源会话隔离，Pi 工具桥另有自己的任务实例和工具白名单。
 
-前后台 Portal 通过私有注册字段 resourceAccess 和账号标识连接[资源授权](../desktop/main/portal/access.ts)。主进程按账号与 Being 将长期授权、任务授权分别保存在本地 SQLite 中。只在当前请求有效的选择留在内存，使用聊天发送信号或 Pi 运行 ID 隔离。Work 根据执行记录关联到事项，验收、取消或删除时清理。独立聊天没有事项时以本轮为界。引擎传入解析后的文件目标和命令沙箱边界，默认允许工作目录内普通读写。敏感文件、删除及额外范围按权限等级判断。文件修改仍核对目标、版本及新建条件。符号链接目标变化时重新确认，内容变化时返回 `file_conflict`。完整访问仍可显式传 `expected_sha256`。系统回收站仅通过桌面主进程处理普通文件，失败保留原件。
+前后台 Portal 通过私有注册字段 resourceAccess 和账号标识连接[资源授权](../desktop/main/portal/access.ts)。主进程按账号与 Being 将长期授权、任务授权分别保存在本地 SQLite 中。只在当前请求有效的选择留在内存，使用聊天发送信号或 Pi 运行 ID 隔离。Work 根据执行记录关联到事项，验收、取消或删除时清理。独立聊天没有事项时以本轮为界。Pi 续跑和重试时，按当前运行 ID 保存和清理「任务内允许」，同轮复用由聊天请求负责。更换账号或 Being 时重置为标准访问。同一安装项的工具共用授权，执行前仍校验安装身份和工具开关。新建文件夹及原子写入成功后，用原对象标识更新授权。降级后拒绝向完全访问启动的宿主进程继续输入，仍可查看日志和停止进程。引擎传入解析后的文件目标和命令沙箱边界，默认允许工作目录内普通读写。敏感文件、删除及额外范围按权限等级判断。文件修改仍核对目标、版本及新建条件。符号链接目标变化时重新确认，内容变化时返回 `file_conflict`。完整访问仍可显式传 `expected_sha256`。系统回收站仅通过桌面主进程处理普通文件，失败保留原件。
+
+授权判断依据资源类型、身份、操作等级和有效期。应用、工具和 Work 的显示名称只供展示。同名但身份不同的资源各自授权，同一资源改名不影响已授权的操作。只有文件和目录需要比较路径层级。
+
+标准访问下，Pi 单独设为「按需询问」时，长期管理授权和同一 Work 事项的任务管理授权可跨运行复用，限于读取或修改同一非敏感文件的内容。移动或移入回收站只复用当前运行中明确授予的管理权限。同一聊天请求中的续跑和重试会更换运行 ID，复用内容权限不会自动取得移动或删除权限。完全访问下不显示 Portal 授权卡，明确禁止的操作仍直接拒绝。
+
+在同一请求中，拒绝移动文件或将其移入回收站后，Pi 仍可按已有授权编辑该文件。Portal 确认保存成功后，拒绝记录随文件身份更新，重试已拒绝的操作不会再次弹卡。外部替换的文件仍按新身份核验。
+
+引擎按操作计划为新建普通文件标记 `create`。桌面端先按实际文件检查已有规则和工作目录，仅在需要询问且允许授权时，请求直接父目录的读写权限。即使目录还未创建，授权范围也不会扩大到已存在的上级目录。用户允许后按卡片显示的目录保存授权，拒绝时只记录本次操作的目标文件。文件身份复核和写入回执仍针对实际文件。首次写入成功后，桌面端用回执中的原文件标识还原直接父目录的原标识，仅更新匹配的目录授权。缺少标记的旧请求保持单文件范围。新建、替换、追加写入或移入受保护配置都需要文件管理权限。移入时分别核对源和目标，只在一张卡上询问尚缺的权限。在设置中把规则改为读写时，主进程重新核对路径和类型，将原规则绑定到当前文件或目录。保存或修改长期规则时，清理同一账号、同一 Being、同一类型和规范路径下重复的允许记录，保留独立的禁止规则。
+
+Work 向内置执行器派发复核或下游任务时，在启动记录中保存实际交付副本的路径和内容摘要。只有当前连接中正在运行的接手任务可以免询问读取匹配的普通副本。聊天重试或续跑时，即使 Work 还未收录新的运行 ID，也可沿当前活动运行的父子关系和 `runRoots` 核对原派发清单。验收或取消后清除读取清单，重开事项不会恢复授权，重新派发才会生成新清单。该权限不写入授权库，不覆盖敏感文件和明确禁止的路径，也不授予列目录、写入或读取其他副本的权限。旧派发记录缺少副本清单时仍执行配置目录保护。
+
+授权卡同意读取只增加访问范围。设置中主动添加的只读规则在标准访问下限制写入，完全访问期间暂停。旧版长期读取记录保守视为主动只读。编辑规则时保留无关的本轮决定。标准访问下，后台唤醒在首次需要授权时可查询当前对话的活动回复，只有已核实的回复才能复用决定。完全访问跳过该查询。本地应用长期授权按安装身份匹配，实际调用仍须验证最新开关和权限版本。
+
+桌面端退出时同步移除本地注册文件。后台引擎仅在注册文件不存在或确认注册进程已退出时读取已提交的连接配置，按当前连接和授权主体验证完全访问签名，并在返回前复核注册状态。引擎只读查询该主体明确禁止的路径，保留配置目录保护和命令开关。在线拒绝、取消、超时和协议错误均不转为后台放行。
+
+独立后台服务以标准访问启动。服务指纹包含授权主体和命令开关，切换访问模式不会重建服务。对新增宿主命令、等待结束后继续执行的命令和已有宿主进程的输入，显式禁止规则优先于完全访问。禁止规则按路径及子树生效，允许规则仍按对象身份核验。只有配置目录内单独设置的工作子目录可以作为工作区使用。
+
+聊天追加消息收到 202 后使用新的资源授权范围。恢复时按账号、Being、对话和上游活动流识别本轮请求，新的发送、停止和回复结束会清理临时决定。内置 Pi 在同一轮聊天中首次派发、续跑或重试时，将新运行关联到当前请求，复用相同范围内已有的允许和拒绝决定。独立 Work 操作沿用事项授权。原生屏幕操作会话不随回复恢复。冷启动应用先由本机驱动核对安装身份，后续观察与操作共享同一身份。Pi 安装和模型设置变更分开授权，已安装时查询状态不弹卡。
 
 ### 客户端能力运行时
 
@@ -392,7 +410,7 @@ macOS 普通操作优先后台执行，主对话与 Pi 都省略 `activate` 和 
 
 The desktop shell and Web client share browser-safe Chat, Town and UI code. The arrows above represent source dependencies. Desktop pages access native capabilities through preload and trusted protocol requests. The main process owns authorization, credentials and writes. Web browser modules stay independent of the Node server and proxy.
 
-Town follows the [Harness client package layout](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client) within each process. [Chat session selection](../desktop/renderer/app/models/chat-sessions.ts) belongs to the shell. The shell mounts the [React conversation](../desktop/renderer/chat/desktop-conversation.tsx) directly. Each conversation has its own [host](../desktop/renderer/shared/services/chat-host.ts) and releases listeners on unmount. Each [SSE decoder](../desktop/renderer/chat/runtime/sse.ts) has its own `eventsource-parser`. Shared [Markdown components](../desktop/renderer/shared/components/markdown) use `marked` for token traversal. [Icons](../desktop/renderer/shared/icons/icon.tsx) use named `lucide-react` imports alongside custom glyphs.
+Town follows the [Harness client package layout](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client) within each process. [Chat session selection](../desktop/renderer/app/models/chat-sessions.ts) belongs to the shell. The shell mounts the [React conversation](../desktop/renderer/chat/desktop-conversation.tsx) directly. Each conversation has its own [host](../desktop/renderer/shared/services/chat-host.ts) and releases listeners on unmount. Each [SSE decoder](../desktop/shared/chat/sse.ts) has its own `eventsource-parser`. Shared [Markdown components](../desktop/renderer/shared/components/markdown) use `marked` for token traversal. [Icons](../desktop/renderer/shared/icons/icon.tsx) use named `lucide-react` imports alongside custom glyphs.
 
 The [plugin manager](../desktop/renderer/plugins/dsh/plugin-manager.tsx) handles pending changes while the [installer](../desktop/renderer/plugins/dsh/plugin-installer.tsx) owns the source input. Work owns [snapshot synchronization](../desktop/renderer/work/runtime/snapshot-sync.ts) and [session runs](../desktop/renderer/work/runtime/session-runs.ts) per Being. The [Portal service](../desktop/main/portal/background.ts) manages startup, shutdown and rollback. Registration records, status reads, history cleanup and Windows service commands live in separate modules.
 
@@ -522,9 +540,19 @@ Executors use [AgentAdapter](../desktop/main/agent-bridge/types.ts) to request m
 
 The [desktop dialog](../desktop/renderer/app/components/permissions.tsx) handles tool approval. Needs you handles questions, blockers and delivery review.
 
-[ApprovalDialogs](../desktop/main/chat/approval-dialogs.ts) keeps live calls in memory and accepts a decision only for the current request ID. Collapsing the dialog or hiding the window leaves the request pending without a deadline. Quitting or switching connections cancels it.
+[ApprovalDialogs](../desktop/main/chat/approval-dialogs.ts) keeps live calls in memory and accepts a decision only for the current request ID. Collapsing the dialog or hiding the window leaves the request pending without a deadline. Quitting or switching connections cancels it. Full access releases valid pending Portal requests including legacy requests, expires stale ones and suppresses new cards. Work uses separate confirmations for cascading deletions, sync changes and executor settings.
 
-The private resourceAccess registration binds foreground and background Portal calls to the account and Being. [ResourceAccess](../desktop/main/portal/access.ts) stores task and permanent grants in local SQLite. Request grants live in memory for the active chat send or Pi run. Work maps runs to their owning item and clears task grants on completion, cancellation or removal. Portal resolves real targets, checks file versions and determines the sandbox boundary. Standard access covers ordinary workspace reads and writes. Sensitive files, destructive operations and wider scopes require matching grants. Desktop rechecks each regular file before moving it to the OS trash. Background processes and file receipts are scoped to their originating conversation within the host.
+The private resourceAccess registration binds foreground and background Portal calls to the account and Being. [ResourceAccess](../desktop/main/portal/access.ts) stores task and permanent grants in local SQLite. Request grants live in memory for the active chat send or Pi run. Work maps runs to their owning item and clears task grants on completion, cancellation or removal. Changing accounts or Beings resets the access mode. Tools from the same verified installation share a grant. Successful directory creation and atomic writes refresh grants for the previous identity. After a downgrade, host processes reject further input while logs and stop remain available. Portal resolves real targets, checks file versions and determines the sandbox boundary. Standard access covers ordinary workspace reads and writes. Sensitive files, destructive operations and wider scopes require matching grants. Desktop rechecks each regular file before moving it to the OS trash. Background processes and file receipts are scoped to their originating conversation within the host.
+
+Grants match resource type, identity, access level and duration. Display names do not affect app, tool or Work grants. Only file and folder grants use path ancestry. When the engine marks an ordinary new file with `create`, Desktop checks the file first. If approval is needed, Desktop can offer the immediate parent folder even before it exists. It never offers a higher ancestor in its place. Approval covers the displayed folder. A refusal applies only to the requested file. File identity checks and write receipts still refer to the file. After a successful first write, Desktop derives the previous identity of the immediate parent from the receipt and updates only matching folder grants. Older requests without the marker retain single-file scope. Creating, replacing, appending to or moving a file into a protected configuration path requires file management access. A move checks both paths and requests missing permissions in a single prompt. Changing a rule to read and write in Settings rechecks the path and type and binds the rule to the current file or folder. Saving or editing a permanent location rule removes duplicate grants for the same account, Being, resource type and canonical path. Independent blocks remain in effect.
+
+In standard access with Pi set to Ask on request, a permanent management grant or a grant for the same Work item can cover reading and editing the same non-sensitive file across runs. Moving a file or sending it to the trash requires management approval in the current run. A follow-up or retry has a new run ID even within the same chat request. Reusing content access does not grant permission to move or delete. Full access suppresses Portal prompts and still enforces explicit blocks.
+
+Within the same request, declining a move or a move to the trash leaves previously authorized edits available to Pi. When Portal confirms a save, the refusal follows the updated file identity so retries stay blocked without another prompt. An external replacement is checked as a new file.
+
+Work records the paths and content hashes of the snapshots passed to each built-in reviewer or downstream run. Only that running recipient on the current connection can read matching ordinary copies without prompting. For chat retries and follow-ups, Desktop checks the active run's lineage and the item's recorded `runRoots` to find the original dispatch manifest even before Work records the new ID. Acceptance or cancellation clears the read manifest. Reopening the item does not restore it. A new dispatch supplies a fresh manifest. This creates no saved grant and permits no listing, writes or access to other snapshots. Sensitive files and explicit blocks remain protected. Older launches without a manifest retain profile protection.
+
+Desktop removes its registration synchronously on quit. Only when that registration is absent can a background engine use the committed full access proof, verified against the connection and permission subject on each resource request. It reads blocked paths from the subject’s grants, protects the profile and honors the command switch. A live denial, cancellation, timeout or protocol error does not trigger this path.
 
 ### Using local apps from Being and Pi
 

@@ -3,7 +3,6 @@ import { chatCacheScope } from '../../shared/chat/history';
 import path from 'node:path';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
-import { permissionMode } from '../../shared/security';
 
 export const contentHash = (value: string | Buffer) =>
   createHash('sha256').update(value).digest('hex');
@@ -65,7 +64,6 @@ export function fingerprint(settings: Settings, connection: Connection) {
       settings.portalEnvironmentPath,
       settings.allowExec,
       settings.kitsEnabled,
-      permissionMode(settings.permissionMode),
       'client-tools-v9-resource-access',
       permissionSubject(connection),
     ]),

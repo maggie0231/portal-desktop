@@ -927,6 +927,7 @@ interface WorkLaunchRecovery {
   checkCallback?: WorkCallbackReceipt;
   executionDirectory?: WorkDirectory;
   inputs?: WorkInputVersion[];
+  deliveryInputs?: Pick<WorkDeliveryFile, 'path' | 'sha256'>[];
   key: string;
   executor: string;
   submittedAt: number;

@@ -1475,11 +1475,54 @@ it('rechecks execution and owner on every step and cancels a full access batch a
   }
 });
 
+it.runIf(process.platform === 'win32' || process.platform === 'darwin')('resolves the installed identity before a cold launch and reuses it when observing', async () => {
+  const approve = vi.fn(async () => true);
+  const { call, invoke } = setup('supervised', true, approve);
+  const target = { ...snapshot().app, executable: 'fixture-path' };
+  let running = false;
+  call.mockImplementation(async (operation, input) => {
+    if (operation === 'computer.apps')
+      return { apps: running || input.launch === app.app ? [target] : [] };
+    if (operation === 'computer.launch') {
+      running = true;
+      return { app: snapshot().app, launched: true };
+    }
+    return { snapshot: snapshot() };
+  });
+  const launch = await invoke('launch', app);
+  expect(JSON.stringify(launch)).not.toContain(target.executable);
+  await invoke('observe', app);
+  await invoke('click', click);
+  expect(approve.mock.calls.map((args: unknown[]) => args[0])).toEqual(
+    Array(3).fill(JSON.stringify(['executable', target.executable])),
+  );
+});
+
+it.runIf(process.platform==='win32')('launches only the approved installation despite a same-name running copy',async()=>{
+  const approve=vi.fn(async()=>true);
+  const {call,invoke}=setup('supervised',true,approve);
+  const installed={...snapshot().app,executable:'installed'};
+  const other={...installed,executable:'another',pid:installed.pid+1};
+  let running=false;
+  call.mockImplementation(async(operation,input)=>{
+    if(operation==='computer.apps')return {apps:[input.launch || running ? installed : other]};
+    if(operation==='computer.launch'){
+      expect(input.expectedExecutable).toBe(installed.executable);
+      running=true;
+      return {app:snapshot().app,launched:true};
+    }
+    return {snapshot:snapshot()};
+  });
+  await invoke('launch',app);
+  await invoke('observe',app);
+  expect(approve.mock.calls.map((args:unknown[])=>args[0])).toEqual(Array(2).fill(JSON.stringify(['executable',installed.executable])));
+});
+
 it('binds reads and controls to the application and follows the live full-access setting for Pi',async()=>{
  const approve=vi.fn(async()=>true);
  const {call,invoke,settings,superviseTask,prompt}=setup('supervised',true,approve);
  superviseTask.mockReturnValue(true);
- const target=snapshot().app;
+ const target={...snapshot().app, executable:'first-installation'};
  const other={name:'Other',pid:15,bundle_id:'test.other'};
  call.mockImplementation(async(operation)=>operation==='computer.apps'?{apps:[target,other]}:{snapshot:snapshot()});
  await invoke('observe',app,subagent);
@@ -1494,4 +1537,39 @@ it('binds reads and controls to the application and follows the live full-access
  expect(approve).toHaveBeenCalledTimes(4);
  expect(approve).toHaveBeenLastCalledWith(expect.stringContaining(other.bundle_id),other.name,'read',expect.anything());
  expect(prompt).not.toHaveBeenCalled();
+});
+
+it.runIf(process.platform==='linux'||process.platform==='win32')('resolves window aliases to the same installed application',async()=>{
+ const approve=vi.fn(async()=>true);
+ const {call,invoke}=setup('supervised',true,approve);
+ const target={...snapshot().app, executable:'selected-installation'};
+ call.mockImplementation(async(operation)=>operation==='computer.apps'?{apps:[target]}:operation==='computer.windows'?{windows:[{id:34,pid:target.pid,title:'Draft'}]}:{snapshot:snapshot()});
+ await invoke('observe',{app:'Draft'});
+ await invoke('observe',app);
+ expect(approve.mock.calls).toMatchObject(Array(2).fill([JSON.stringify(['executable', target.executable]),target.name,'read',expect.anything()]));
+});
+
+it('separates two app entry points on one runtime and skips approval in full access', async () => {
+  const approve = vi.fn(async () => true);
+  const { call, invoke, settings } = setup('supervised', true, approve);
+  const apps = ['one', 'two'].map((entryPoint, i) => ({
+    ...snapshot().app, pid: 12 + i, executable: 'shared-runtime', entryPoint,
+  }));
+  call.mockImplementation(async op => op === 'computer.apps' ? { apps } : { snapshot: snapshot() });
+  for (const target of [...apps, apps[0]]) await invoke('observe', { app: 'pid:' + target.pid });
+  const keys = approve.mock.calls.map((args: unknown[]) => args[0]);
+  expect(keys[0]).not.toEqual(keys[1]);
+  expect(keys[0]).toEqual(keys[2]);
+  settings.permissionMode = 'full-access';
+  await invoke('observe', { app: 'pid:' + apps[1].pid });
+  expect(approve).toHaveBeenCalledTimes(3);
+});
+
+it('separates same-name applications selected by process', async () => {
+  const approve = vi.fn(async () => true);
+  const {call,invoke}=setup('supervised',true,approve);
+  const apps = ['first', 'second'].map((executable, i) => ({...snapshot().app, pid:12+i, executable}));
+  call.mockImplementation(async(operation)=>operation==='computer.apps'?{apps}:{snapshot:snapshot()});
+  for (const target of apps) await invoke('observe',{app:'pid:'+target.pid});
+  expect(approve.mock.calls.map((args:unknown[])=>args[0])).toEqual(apps.map(a=>JSON.stringify(['executable',a.executable])));
 });

@@ -164,6 +164,7 @@ try {
   await step('work-subagent-models', process.execPath, ['tests/work/work-electron.mjs', '--work-subagent-models']);
   await step('work-journey', process.execPath, ['tests/work/work-electron.mjs', '--book-exchange']);
   await step('pi-tool-bridge', process.execPath, ['tests/portal/pi-tool-bridge.mjs']);
+  await pnpm('pi-resource-access', ['run', 'test:subagent-runtime', '--resource-access-only']);
   if (process.platform === 'darwin') {
     await step('subagent-model-profiles', 'cargo', [
       'test', '--locked', '-p', 'heart-portal', 'parallel_profiles_and_model_changes_use_private_pi_workers', '--', '--ignored',

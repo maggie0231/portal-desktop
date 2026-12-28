@@ -36,8 +36,9 @@ await build({
 });
 const {HomeClient,HomeWebTools,ResourceAccess,ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval}=createRequire(import.meta.url)(webModule);
 const defaultWorkDirectoryOnly=process.argv.includes('--work-default-directory');
+const scopedOnly=process.argv.includes('--resource-access-only');
 let workNetwork, openWorkNetwork;
-if (defaultWorkDirectoryOnly) {
+if (defaultWorkDirectoryOnly || scopedOnly) {
  const workModule=path.join(root,'work-network.cjs');
  await build({stdin:{contents:`export { WorkNetwork } from './desktop/main/work/network';
  export { publicSceneTasks } from './desktop/main/subagent/tasks';
@@ -52,7 +53,7 @@ if (defaultWorkDirectoryOnly) {
   network.readTasks=async()=>({endpoint,subagentReady:true,tasks:publicSceneTasks(
    JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8').catch(error=>{
     if(error.code==='ENOENT')return '{"tasks":[]}';throw error;
-   })),new Set([scene]))});
+   })),new Set([scene]),[],accessSubject)});
   network.readDetails=async(_endpoint,ids)=>Promise.all(ids.map(async taskId=>({
    taskId,steps:[{kind:'message',output:await readFinal(taskId,12000)}],
   })));
@@ -140,6 +141,8 @@ const steps={
  imageHistory:[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'wide.png'}]],
  files:[['portal_file_write',{path:'edit.txt',content:'before 你好'}],['portal_file_edit',{path:'edit.txt',edits:[{old_text:'before',new_text:'after'}]}],['portal_file_read',{path:'edit.txt'}]],
  denied:[['portal_file_write',{path:'denied.txt',content:'must not be written'}]],
+ createFirst:[['portal_file_write',{path:'documents/first.txt',content:'first'}]],
+ createSecond:[['portal_file_write',{path:'documents/second.txt',content:'second'}]],
  allowed:[['portal_file_write',{path:'allowed.txt',content:'approved'}]],
  budget:[['portal_file_write',{path:'budget.txt',content:'first turn'}],['portal_file_edit',{path:'budget.txt',edits:[{old_text:'first turn',new_text:'second turn'}]}]],
  output:[['portal_exec',script(`node -e ${quote("process.stdout.write('START'+'x'.repeat(30000)+'END')")}`)]],
@@ -215,6 +218,20 @@ const server=createServer(async(req,res)=>{
    catch(error) { res.end(JSON.stringify({error:error.message})); }
    return;
   }
+  if(d.verb==='resource-access'){
+   assert.equal(d.accessSubject,accessSubject);
+   const controller=new AbortController();
+   res.once('close',()=>controller.abort());
+   try{
+    const text=await access.handle(d,controller.signal,async(_endpoint,sceneId,signal,taskId)=>{
+     const executor=await readFile(path.join(root,'work-agent-connections.json'),'utf8').catch(error=>{if(error.code!=='ENOENT')throw error;});
+     return {signal,sceneId,taskId,askPerRequest:!!taskId&&!!executor&&JSON.parse(executor).permissions?.internal==='supervised'};
+    });
+    res.end(JSON.stringify({text}));
+   }catch(error){res.end(JSON.stringify({error:error.message}))}
+   return;
+  }
+  assert(!scoped,'Unexpected legacy approval in scoped mode');
   approvals.push(d);
   if(d.args.includes('held-approval.txt')){
    res.once('close',()=>{approvalDisconnected=true;});
@@ -314,6 +331,18 @@ const server=createServer(async(req,res)=>{
   const results=currentMessages.filter(m=>m.role==='tool');const index=results.length;
   let batch;
   let step=computerModelStep(name,d.tools??[],results,currentMessages)??steps[name]?.[index];
+  if(name==='scopeRead'||name==='scopeRetry'){
+   // Native retry keeps the prior tool result. Request the same file again.
+   if(!index || (name==='scopeRetry' && index===1 && scopeTurn.failed)){
+    step=['portal_file_read',{path:scopeTurn.file ?? scopeFile}];
+   }else{
+    scopeTurn.reads.push(results.at(-1).content.includes(scopeTurn.expected ?? 'scope evidence'));
+    if(name==='scopeRetry' && !scopeTurn.failed){
+     scopeTurn.failed=true;
+     res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'fixture credential expired'}}));return;
+    }
+   }
+  }
   let archiveAnswer;
   if(name==='archiveWorker'||name==='archiveConsumer'){
    const prompt=d.messages[promptIndex].content.map(block=>block.text).join("\n");
@@ -602,19 +631,32 @@ wss.on('connection',socket=>{let ready=false;socket.on('message',b=>{const d=JSO
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
 const desktopEndpoint='http://127.0.0.1:'+port+'/fixture';
 const registration=path.join(root,'client.json');
-const scopedOnly=process.argv.includes('--resource-access-only');
+let scoped=scopedOnly||defaultWorkDirectoryOnly;
 const accessSubject='a'.repeat(64);
 const scopePrompts=[];
-const access=scopedOnly && new ResourceAccess(root,()=>({subject:accessSubject,workspace,mode:permissionMode}),async input=>{
+const scopeFile=path.join(root,'outside.txt');
+let scopeTurn;
+const accessProfile=scopedOnly?path.join(root,'profile'):root;
+if(scopedOnly)await mkdir(accessProfile);
+const access=new ResourceAccess(accessProfile,()=>({subject:accessSubject,workspace,mode:permissionMode}),async input=>{
  scopePrompts.push(input.resource);
- return false;
+ if(scopeTurn){input.chooseAccess(scopeTurn.duration);return scopeTurn.allow;}
+ if(scopedOnly)return false;
+ approvals.push(input);
+ if(input.detail===path.join(workspace,'held-approval.txt')){
+   return new Promise((_,reject)=>input.signal.addEventListener('abort',()=>{approvalDisconnected=true;reject(input.signal.reason)},{once:true}));
+ }
+ return input.detail!==path.join(workspace,'denied.txt');
 });
-const clientServer=scopedOnly?new ClientCommandServer(registration,()=>desktopEndpoint,{
- 'resource-access':(request,signal)=>access.handle(request,signal,async(_endpoint,sceneId,signal,taskId)=>({signal,sceneId,taskId,askPerRequest:!!taskId})),
-},undefined,()=>accessSubject):defaultWorkDirectoryOnly ? new ClientCommandServer(registration,()=>desktopEndpoint,{
+const clientServer=scoped?new ClientCommandServer(registration,()=>desktopEndpoint,{
+ 'resource-access':(request,signal)=>access.handle(request,signal,async(endpoint,sceneId,signal,taskId)=>{
+  const owner=taskId?await workNetwork.approvalContext(endpoint,taskId):undefined;
+  return {signal,sceneId,taskId,askPerRequest:scopedOnly&&!!taskId,turn:taskId?undefined:scopeTurn?.signal,
+   task:owner?.accessTask,deliveryInputs:owner?.deliveryInputs};
+ }),
  'workdir-check':({endpoint,args})=>workNetwork.checkWorkdir(endpoint,args),
  'home-web':(request,signal)=>homeWeb.execute(request.args,signal),
-}):undefined;
+},undefined,()=>accessSubject):undefined;
 if(clientServer) await clientServer.start();
 else await writeFile(registration,JSON.stringify({port,token:'test-approval'}));
 const until=async(fn,ms=30000)=>{const end=Date.now()+ms;while(Date.now()<end){const value=await fn();if(value)return value;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out: '+diagnostics.slice(-5000));};
@@ -632,7 +674,7 @@ async function start(mode='full-access',signal='SIGTERM'){
  const previous=generation;
  const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode; await writeFile(configFile,stringify(cfg));
  permissionMode=mode;inheritModel=cfg.subagent.inherit_model;
- child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',...(scopedOnly&&{HEART_PORTAL_ACCESS_SUBJECT:accessSubject}),HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
+ child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',...(scoped&&{HEART_PORTAL_ACCESS_SUBJECT:accessSubject}),HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{diagnostics=(diagnostics+b).slice(-15000);});
  await until(()=>generation>previous);
 }
@@ -655,6 +697,7 @@ async function readFinal(taskId,limit,callbackStatus){
  }
 }
 async function runDefaultWorkDirectoryCases() {
+ const samePath=(actual,expected)=>assert.equal(path.toNamespacedPath(actual),path.toNamespacedPath(expected));
  workNetwork=openWorkNetwork();
  const scene_id='subagent-test-scene';
  const foreign=path.join(root,'unregistered');
@@ -732,8 +775,8 @@ async function runDefaultWorkDirectoryCases() {
   [[itemA.id,first.id],[itemB.id,second.id],[grouped.id,third.id]].sort());
  for (const [task,content] of [[first,'Independent work A'],[second,'Independent work B'],[third,'Work in a project without a folder']]){
   const result=snapshot.results.entries.find(entry=>entry.taskId===task.id);
-  assert.equal(path.dirname(path.dirname(task.workdir)),path.join(workspace,'Work'));
-  assert.equal(result.files[0].source,path.join(task.workdir,'report.txt'));
+  samePath(path.dirname(path.dirname(task.workdir)),path.join(workspace,'Work'));
+  samePath(result.files[0].source,path.join(task.workdir,'report.txt'));
   assert.equal(await readFile(result.files[0].source,'utf8'),content);
   assert.equal(path.dirname(path.dirname(result.files[0].path)),path.join(root,'work-projects','deliveries'));
   const download=await workNetwork.handle(new Request('beings://desktop/api/work/results/'+result.id+'/files/0',{
@@ -742,7 +785,7 @@ async function runDefaultWorkDirectoryCases() {
   assert.equal(download.status,200);
   assert.equal(await readFile((await download.json()).path,'utf8'),content);
   const copy=await post('work/items/'+result.workItemId+'/file-copy',{resultId:result.id,source:result.files[0].source});
-  assert.equal(path.dirname(copy.path),task.workdir);
+  samePath(path.dirname(copy.path),task.workdir);
   assert.equal(await readFile(copy.path,'utf8'),content);
  }
  // A Being can repeat the scene from run.start when it calls run.send.
@@ -759,7 +802,7 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal((await finish(session)).status,'done');
  const standalone=(await workNetwork.snapshot()).tasks.find(task=>task.id===session.task_id);
  assert.notEqual(standalone.workdir,first.workdir);
- assert.equal(path.dirname(path.dirname(standalone.workdir)),path.join(workspace,'Work'));
+ samePath(path.dirname(path.dirname(standalone.workdir)),path.join(workspace,'Work'));
  assert.equal(await readFile(path.join(standalone.workdir,'report.txt'),'utf8'),'Independent work B');
  workNetwork=openWorkNetwork();
  await workNetwork.collectResults();
@@ -880,7 +923,7 @@ async function runDefaultWorkDirectoryCases() {
  await rename(old,old+'-offline');
  workNetwork=openWorkNetwork();
  const moved=await workNetwork.snapshot();
- const expected=path.join(workspace,path.relative(old,third.workdir));
+ const expected=path.join(workspace,path.relative(path.toNamespacedPath(old),path.toNamespacedPath(third.workdir)));
  assert.equal(moved.workspace.directory,workspace);
  assert.equal(moved.items.find(row=>row.id===grouped.id).executionDirectory.directory,expected);
  assert.equal(moved.items.find(row=>row.id===extra.id).executionDirectory.directory,path.join(moved.workspace.managedRoot,extra.id));
@@ -892,7 +935,7 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal((await finish(retry)).status,'done');
  await workNetwork.collectResults();
  const afterMove=await workNetwork.snapshot();
- assert.equal(afterMove.tasks.find(task=>task.id===retry.task_id).workdir,expected);
+ samePath(afterMove.tasks.find(task=>task.id===retry.task_id).workdir,expected);
  assert.equal(await readFile(movedReport.source,'utf8'),'Revised after migration');
  assert.equal(await readFile(movedReport.path,'utf8'),'Work in a project without a folder');
  assert.equal(afterMove.results.entries.find(row=>row.taskId===retry.task_id).deliveryVersion,2);
@@ -935,10 +978,40 @@ async function runDefaultWorkDirectoryCases() {
  workNetwork=openWorkNetwork();
  await workNetwork.collectResults();
  assert.equal((await readItem(source)).executions.find(row=>row.resultId===master.resultId).files.length,1);
- assert.equal((await finish({task_id:(await readItem(consumer)).activeRun.taskId})).status,'done');
+ const consumerRun=(await readItem(consumer)).activeRun.taskId;
+ assert.equal((await finish({task_id:consumerRun})).status,'done');
  await workNetwork.collectResults();
  assert.deepEqual(archiveReads,[master.files[0].path,master.files[0].path]);
  console.log('PASS missing and error replies blocked, reviewer and consumer read only accepted bytes after source change and late artifact (real Portal + Pi)');
+ const continued=JSON.parse(await workNetwork.context('send '+JSON.stringify({
+  task_id:consumerRun,scene_id,message:'CASE:archiveConsumer\n'+master.files[0].path,
+ })));
+ assert.notEqual(continued.task_id,consumerRun);
+ assert.equal((await finish(continued)).status,'done');
+ assert.deepEqual(archiveReads,Array(3).fill(master.files[0].path));
+ console.log('PASS continued consumer rereads the original delivery with a new run ID');
+ await workNetwork.collectResults();
+ // Chat starts these two linked runs directly, before Work collects either ID.
+ scopeTurn={file:master.files[0].path,expected:'CONFIRMED',reads:[],allow:false,duration:'request'};
+ const direct=await call('portal_subagent_control',{
+  action:'continue',task_id:continued.task_id,message:'CASE:scopeRetry read assigned delivery',
+ });
+ assert.equal((await finish(direct)).status,'failed'); // Fixture fails the model after the first read.
+ const retried=await call('portal_subagent_control',{action:'retry',task_id:direct.task_id});
+ assert.equal((await finish(retried)).status,'done');
+ assert.deepEqual(scopeTurn.reads,[true,true]);
+ await workNetwork.collectResults();
+ const version=(await readItem(consumer)).executions.at(-1);
+ const closed=await post('work/items/'+consumer.id+'/acceptance',{resultId:version.resultId,expectedVersion:version.planVersion});
+ assert.equal(closed.stage,'done');
+ const afterClose=await call('portal_subagent_control',{
+  action:'continue',task_id:retried.task_id,message:'CASE:scopeRead read assigned delivery',
+ });
+ assert.equal((await finish(afterClose)).status,'done');
+ assert.deepEqual(scopeTurn.reads,[true,true,false]);
+ console.log('PASS chat continuation and retry read before collection, acceptance ends snapshot access');
+ scopeTurn=undefined;
+ assert.equal(scopePrompts.length,0,'Full access must not request Work approvals');
  report.cases.push({name:'work-default-directory',status:'done'});
 }
 async function runBudgetCases() {
@@ -1029,6 +1102,7 @@ try{
  assert(!tools.tools.some(t=>t.name==='portal_subagent_wait'), 'callback-connected desktop chats dispatch asynchronously');
  const status=await call('portal_subagent_status');assert(status.command_resolved);assert(!JSON.stringify(status).includes('fixture-model-key'));
  if(scopedOnly){
+   workNetwork=openWorkNetwork();
    const settings=path.join(root,'work-agent-connections.json');
    const original=JSON.stringify({disabled:[],permissions:{internal:'supervised'}});
    await writeFile(settings,original);
@@ -1042,13 +1116,91 @@ try{
    await assert.rejects(readFile(path.join(workspace,'denied.txt')),{code:'ENOENT'});
    assert.equal(await readFile(settings,'utf8'),original);
    console.log('PASS scoped Pi follows full access and resumes supervised writes without restarting');
+   const documents=path.join(workspace,'documents');
+   await mkdir(documents);
+   scopePrompts.length=0;
+   scopeTurn={allow:true,duration:'always'};
+   await run('createFirst');
+   await run('createSecond');
+   assert.equal(await readFile(path.join(documents,'first.txt'),'utf8'),'first');
+   assert.equal(await readFile(path.join(documents,'second.txt'),'utf8'),'second');
+   assert.equal(scopePrompts.length,1);
+   assert.equal(scopePrompts[0].kind,'folder');
+   console.log('PASS supervised Pi reuses permanent folder access across tasks');
+   const config=path.join(documents,'mcp.toml');
+   await writeFile(config,'# initial');
+   steps.configAppend=[['portal_file_write',{path:config,append:true,content:' first'}]];
+   steps.configEdit=[['portal_file_edit',{path:config,old_text:'first',new_text:'second'}]];
+   const move=['portal_file_manage',{action:'move',path:config,destination:path.join(documents,'portal.toml')}];
+   steps.configMove=[move,['portal_file_edit',{path:config,old_text:'second',new_text:'third'}],move];
+   scopePrompts.length=0;
+   await run('configAppend');
+   assert.deepEqual(scopePrompts.map(card=>card.level),['manage']);
+   scopeTurn.allow=false;
+   await run('configEdit');
+   assert.equal(await readFile(config,'utf8'),'# initial second');
+   assert.equal(scopePrompts.length,1);
+   await run('configMove');
+   assert.equal(scopePrompts.length,2);
+   assert.equal(scopePrompts[1].label,config);
+   assert.ok(scopePrompts[1].destination);
+   assert.equal(await readFile(config,'utf8'),'# initial third');
+   console.log('PASS Pi keeps editing after a declined move and blocks the retry without another prompt');
+   await writeFile(scopeFile,'scope evidence');
+   for(const [mode,allow,duration] of [
+    ['supervised',true,'request'],
+    ['supervised',false,'request'],
+    ['supervised',true,'task'],
+    ['full-access',false,'task'],
+   ]){
+    permissionMode=mode;
+    const turn=new AbortController();
+    scopeTurn={signal:turn.signal,allow,reads:[],failed:false,duration};
+    scopePrompts.length=0;
+    const counts=[];
+    const complete=async (task,status)=>{
+     const result=await finish(task);
+     assert.equal(result.status,status);
+     access.endTask(task.task_id);
+     counts.push(scopePrompts.length);
+     return task.task_id;
+    };
+    const first=await complete(await spawnCase('scopeRead',{}, {session:null}),'done');
+    const continued=await complete(await call('portal_subagent_control',{
+     action:'continue',task_id:first,message:'CASE:scopeRetry read again',
+    }),'failed');
+    let last=await complete(await call('portal_subagent_control',{action:'retry',task_id:continued}),'done');
+    assert.deepEqual(scopeTurn.reads,Array(3).fill(mode==='full-access'||allow));
+    assert.deepEqual(counts,mode==='full-access'?[0,0,0]:[1,1,1]);
+    turn.abort();
+    console.log('PASS Pi cumulative prompts for spawn, continue and retry',mode,duration,scopeTurn.reads,counts);
+    if(duration==='task'){
+     // Both new turns continue the same chain. A task grant from the first must expire.
+     scopePrompts.length=0;
+     for(const expected of mode==='full-access'?[0,0]:[1,2]){
+      const next=new AbortController();
+      scopeTurn={signal:next.signal,allow,reads:[],duration:'task'};
+      last=await complete(await call('portal_subagent_control',{
+       action:'continue',task_id:last,message:'CASE:scopeRead read in a new turn',
+      }),'done');
+      next.abort();
+      assert.deepEqual(scopeTurn.reads,[true]);
+      assert.equal(scopePrompts.length,expected);
+     }
+     console.log('PASS standalone Pi task grants across chat turns',mode,scopePrompts.length);
+    }
+   }
  }else if (computerOnly || (!defaultWorkDirectoryOnly && !budgetOnly && !compactionOnly)) {
   await runComputerCases({
    ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval,
    registration,endpoint:desktopEndpoint,
    start,run,spawnCase,finish,waitTasks,call,until,cases:report.cases,
   });
-  if (!computerOnly) await start();
+  if (!computerOnly) {
+    scoped=true;
+    await writeFile(registration,JSON.stringify({port,token:'test-approval',resourceAccess:1}));
+    await start();
+  }
  }
  if (!computerOnly && !scopedOnly) {
  if (defaultWorkDirectoryOnly) {
@@ -1121,8 +1273,12 @@ try{
   assert.ok(png.readUInt32BE(16)>0&&png.readUInt32BE(20)>0);
  }
  await run('readImage');
- const written=await call('portal_exec',script(`python3 -c ${quote(writeSheet)}`,{timeout_secs:120}));
- assert(written>0);
+ // Command output can include stderr after the result. Verify the exit status and the file Pi will open.
+ const written=await rpc('tools/call',{name:'portal_exec',arguments:script(`python3 -c ${quote(writeSheet)}`,{timeout_secs:120}),_meta:{scene_id:'subagent-test-scene'}});
+ assert.equal(written.exit_code,0,JSON.stringify(written));
+ const workbook=await readFile(path.join(workspace,'audit.xlsx'));
+ assert(workbook.length>0);
+ assert.equal(Number(written.content[0].text.split('\n',1)[0]),workbook.length);
  await run('python');await run('node');await run('files');await run('output');await run('commandFailure');
  assert.equal(await readFile(path.join(workspace,'edit.txt'),'utf8'),'after 你好');
  const result=JSON.parse(await readFile(path.join(workspace,'node-result.json'),'utf8'));assert(result.python.includes('portal-runtime'));assert(result.node.includes('portal-runtime'));
@@ -1447,17 +1603,13 @@ try{
  const executorSettings=path.join(root,'work-agent-connections.json');
  assert.equal(permissionMode,'full-access');
  await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{internal:'supervised'}}));
- await run('denied');
- assert.equal(approvals.length,1);
- assert.equal(JSON.parse(approvals.pop().args).livePermissionMode,true);
- await assert.rejects(readFile(path.join(workspace,'denied.txt')),{code:'ENOENT'});
- await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{}}));
  await run('allowed');
  assert.equal(approvals.length,0);
+ assert.equal(await readFile(path.join(workspace,'allowed.txt'),'utf8'),'approved');
  await rm(path.join(workspace,'allowed.txt'));
- await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{internal:'full-access'}}));
  await start('supervised');await run('denied');await run('allowed');
- await rm(executorSettings);
+ assert.equal(approvals.length,2);
+ assert(approvals.every(input=>input.livePermissionMode===true));
  const archived=await call('portal_subagent_log',{task_id:seed.task_id});
  assert.deepEqual(archived.output,seedLog.output);
  const firstPage=await call('portal_subagent_log',{task_id:seed.task_id,limit:31});
@@ -1471,7 +1623,7 @@ try{
  assert.equal((await finish(resumed)).status,'done');
  const followup=await call('portal_subagent_control',{action:'continue',task_id:resumed.task_id,message:'CASE:historyNext'});
  assert.equal(followup.resumed,true);assert.equal((await finish(followup)).status,'done');
- await assert.rejects(call('portal_subagent_control',{action:'continue',task_id:seed.task_id,message:'CASE:historyResume'}),/已有更新的任务/);
+ await assert.rejects(call('portal_subagent_control',{action:'continue',task_id:seed.task_id,message:'CASE:historyResume'}),/This task already has a continuation/);
  assert.doesNotMatch((await call('portal_subagent_log',{task_id:followup.task_id})).output,/CASE:historySeed/);
  const isolated=await spawnCase('historyIsolated',{}, {session:'history'},'isolated-scene');
  assert.equal(isolated.resumed,false);assert.notEqual(isolated.session_file,seed.session_file);
@@ -1480,13 +1632,14 @@ try{
  await assert.rejects(readFile(path.join(workspace,'denied.txt')), {code:'ENOENT'});assert.equal(await readFile(path.join(workspace,'allowed.txt'),'utf8'),'approved');assert.equal(approvals.length,2);assert(approvals.every(a=>a.sceneId==='subagent-test-scene'));
  report.cases.push({name:'approval-policy',status:'passed'});
  const waitingApproval=await spawnCase('approvalHeld');
- await until(()=>approvals.some(request=>request.args.includes('held-approval.txt')));
+ await until(()=>approvals.some(request=>request.detail===path.join(workspace,'held-approval.txt')));
  await run('approvalPeer');
  assert.equal(approvalDisconnected,false);
  await call('portal_subagent_control',{action:'cancel',task_id:waitingApproval.task_id});
  assert.equal((await finish(waitingApproval)).status,'cancelled');
  await until(()=>approvalDisconnected);
  await assert.rejects(readFile(path.join(workspace,'held-approval.txt')),{code:'ENOENT'});
+ await rm(executorSettings);
  report.cases.push({name:'approval-wait-and-cancel',status:'done'});console.log('PASS approval-wait-and-cancel');
  webToolsAvailable=true;
  let releaseDiscovery;
@@ -1564,7 +1717,7 @@ try{
  report.status='passed';
 } catch(error){report.status='failed';report.error=String(error);report.diagnostics=diagnostics;throw error;}
 finally{
- if(scopedOnly)access.close();
+ access.close();
  await clientServer?.close();
  homeWeb.close();
  if(child&&child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill();await done;}

@@ -3,6 +3,7 @@
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference = 'Stop'
 $script:observations = [ordered]@{}
+$script:launchers = @{}
 $script:available = $false
 $script:captureAvailable = $false
 try {
@@ -1460,8 +1461,21 @@ function Find-LaunchTarget([string] $path, [string] $signer, [DateTime] $started
     if ($owners.Count -gt 1 -or (-not $owners.Count -and $matching.Count -gt 1)) {
         Fail 'app_ambiguous' 'Multiple processes match. Check computer.apps and select the intended window.'
     }
-    if (-not $owners.Count) { return $matching[0] }
-    return $owners[0]
+    $selected = if ($owners.Count) { $owners[0] } else { $matching[0] }
+    # Only the signed handoff verified above can share the launcher's identity.
+    if ($selected.Path -ine $path) {
+        $script:launchers[$selected.Id] = @{ started = $selected.StartTime; image = $selected.Path; launcher = $path }
+    }
+    return $selected
+}
+
+function Get-ApplicationIdentity($process) {
+    $handoff = $script:launchers[$process.Id]
+    if ($handoff) {
+        if ($handoff.started -eq $process.StartTime -and $handoff.image -ieq $process.Path) { return $handoff.launcher }
+        $script:launchers.Remove($process.Id)
+    }
+    return $process.Path
 }
 
 function Get-LaunchResult($process, [bool] $launched, [bool] $activate, [long] $windowId = 0) {
@@ -1513,7 +1527,7 @@ function Open-RunningApp($process, [string] $launcher, [bool] $activate) {
     Fail 'app_launch_failed' 'No window was confirmed for the original process. Check computer.windows before continuing. Do not launch again.'
 }
 
-function Launch-App($name, [bool] $activate) {
+function Resolve-LaunchApplication($name) {
     if ($name -isnot [string] -or $name -notmatch '^[\p{L}\p{N} _+().-]{1,100}$' -or $name.Trim() -match '^(\.|$)') { Fail 'invalid_input' 'Use an installed application name without paths or arguments.' }
     $name = $name.Trim() -replace '\.exe$', ''
     $executable = "$name.exe"
@@ -1533,9 +1547,18 @@ function Launch-App($name, [bool] $activate) {
     if ($signature.Status -ne 'Valid') { Fail 'permission_denied' 'The installed application does not have a valid Windows signature.' }
     $baseName = [IO.Path]::GetFileNameWithoutExtension($candidate)
     if ($baseName -match $script:protectedShell -or $baseName -match $script:protectedApps) { Fail 'permission_denied' 'The application is protected.' }
+    return @{ path = $candidate; signer = $signature.SignerCertificate.Thumbprint }
+}
+
+function Launch-App($name, [bool] $activate, [string] $expectedExecutable) {
+    $target = Resolve-LaunchApplication $name
+    $candidate = $target.path
+    if ($expectedExecutable -and $candidate -ine $expectedExecutable) {
+        Fail 'target_changed' 'The installed application changed during approval.'
+    }
     # This worker never needs Node compatibility when opening an Electron app.
     Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-    $signer = $signature.SignerCertificate.Thumbprint
+    $signer = $target.signer
     $existing = Find-LaunchTarget $candidate $signer
     if ($null -ne $existing) { return Open-RunningApp $existing $candidate $activate }
 
@@ -1587,6 +1610,10 @@ function Handle($request) {
         }
         'computer.apps' {
             Assert-Available
+            if ($inputData.identify -eq $true -and $inputData.launch) {
+                $target = Resolve-LaunchApplication $inputData.launch
+                return @{ apps = @(@{ name = $inputData.launch; pid = 0; executable = $target.path }) }
+            }
             $apps = @{}
             foreach ($window in [PortalWindow]::Windows($true)) {
                 if ($window.Title -match $script:protectedApps -or (Is-ProtectedProcess $window.Pid)) { continue }
@@ -1594,7 +1621,7 @@ function Handle($request) {
                 try {
                     $process = [System.Diagnostics.Process]::GetProcessById($window.Pid)
                     $entry = @{ name = $process.ProcessName; pid = $process.Id }
-                    if ($inputData.identify -eq $true) { $entry.executable = $process.Path }
+                    if ($inputData.identify -eq $true) { $entry.executable = Get-ApplicationIdentity $process }
                     if ($window.Hidden) { $entry.hasWindow = $false }
                     $apps[[string]$process.Id] = $entry
                 } catch { continue }
@@ -1611,7 +1638,7 @@ function Handle($request) {
         }
         'computer.launch' {
             Assert-Available
-            return Launch-App $inputData.app ($inputData.activate -eq $true)
+            return Launch-App $inputData.app ($inputData.activate -eq $true) $inputData.expectedExecutable
         }
         { $_ -in 'computer.focus', 'computer.click', 'computer.action', 'computer.type', 'computer.paste', 'computer.hotkey', 'computer.set-value', 'computer.scroll', 'computer.key', 'computer.drag' } {
             return Invoke-Action $request.operation $inputData

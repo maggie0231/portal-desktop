@@ -861,13 +861,18 @@ it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s na
     };
     await network.collectResults();
     expect(await progress()).toMatchObject({ id: item.id, stage: 'blocked', decision: 'Missing input' });
-    tasks.push({ id: 'sub_independent', sceneId, status: 'done', createdAt: at + 1, endedAt: at + 1 });
+    const independent = 'sub_independent';
+    tasks.push({ id: independent, sceneId, status: 'done', createdAt: at + 1, endedAt: at + 1 });
     await network.collectResults();
     expect(await progress()).toMatchObject({ id: item.id, stage: 'blocked', execution: { runId: root + ':' } });
     const running = scenario === 'running';
     const next: SceneTask = { id: continued, parentTaskId: root, sceneId, status: running ? 'running' : 'done', createdAt: at + 2,
       endedAt: running ? undefined : at + 3 };
     tasks.push(next);
+    // The continuation belongs to the item even before Work collects the new run.
+    expect((await network.approvalContext(endpoint, root)).accessTask).toBe(item.id);
+    expect((await network.approvalContext(endpoint, continued)).accessTask).toBe(item.id);
+    expect((await network.approvalContext(endpoint, independent)).accessTask).toBe(independent);
     if (scenario !== 'previously collected') {
       // Portal resumed the failed session before the next Work collection tick.
       const request = (route: string, method = 'GET', body?: object) => network.handle(new Request('beings://desktop/api/work/' + route, {

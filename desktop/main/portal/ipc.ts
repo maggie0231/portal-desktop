@@ -74,6 +74,12 @@ export function registerPortalIpc(options: {
       if (controller.recoveryBlocked) throw new Error(t('recoveryBlocked'));
       if (endpoint !== undefined && options.snapshot().settings.endpoint !== endpoint)
         throw new Error(t('connectFirst'));
+      // A settings draft can predate a mode change. Only the approval channel
+      // can change the access mode of an existing connection.
+      if (input.permissionMode !== undefined) {
+        const { settings } = options.snapshot();
+        if (settings.hasToken) input = { ...input, permissionMode: settings.permissionMode };
+      }
       if (input.subagentProfile) {
         await controller.save(input, modelRequest);
         await options.afterProfileChange?.();

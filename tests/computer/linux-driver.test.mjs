@@ -192,6 +192,45 @@ for options in ({'screenshot_format':'gif'}, {'screenshot_scale':0}, {'screensho
     else: raise AssertionError('unsupported screenshot options accepted')
 b = Backend(); x = Transport(); c = m.LinuxComputer(b, lambda: x)
 assert len(c.handle('computer.apps', {})['apps']) == 1
+from unittest.mock import patch, mock_open
+with patch.object(m.os, 'readlink', return_value='/fixture/first'), patch('builtins.open', mock_open(read_data=b'editor\0')):
+    assert c.handle('computer.apps', {'identify': True})['apps'][0]['executable'] == '/fixture/first'
+    assert 'executable' not in c.handle('computer.apps', {})['apps'][0]
+def hosted(entry, executable=True):
+    argv = b'runtime\0' + entry + b'\0private-document\0'
+    with patch.object(m.os, 'readlink', return_value='/fixture/shared-runtime'), \
+         patch('builtins.open', mock_open(read_data=argv)), \
+         patch.object(m.os.path, 'isfile', return_value=True), \
+         patch.object(m.os.path, 'realpath', side_effect=lambda p: p), \
+         patch.object(m.os, 'access', return_value=executable), \
+         patch.object(m.os, 'stat') as metadata:
+        metadata.return_value.st_ino = 789
+        return c.handle('computer.apps', {'identify': True})['apps'][0]
+first_app = hosted(b'/apps/first')
+second_app = hosted(b'/apps/second')
+assert first_app['executable'] == second_app['executable']
+assert first_app['entryPoint'] != second_app['entryPoint']
+assert hosted(b'/apps/first') == first_app and 'private-document' not in str(first_app)
+assert hosted(b'/apps/ambiguous', False)['processIdentity'] == '789'
+from types import SimpleNamespace
+import shlex
+registration = SimpleNamespace(get_commandline=lambda: 'viewer %F')
+gio = SimpleNamespace(AppInfo=SimpleNamespace(get_all=lambda: [registration]))
+glib = SimpleNamespace(shell_parse_argv=lambda command: (True, shlex.split(command)),
+                       find_program_in_path=lambda name: '/fixture/shared-runtime' if name == 'viewer' else None)
+with patch.dict(sys.modules, {'gi.repository': SimpleNamespace(Gio=gio, GLib=glib)}):
+    for doc in (b'/docs/one', b'/docs/another file'):
+        viewer = hosted(doc, False)
+        assert viewer['executable'] == '/fixture/shared-runtime' and 'entryPoint' not in viewer
+        assert '/docs/' not in str(viewer)
+    assert hosted(b'/apps/first') == first_app
+    registration.get_commandline = lambda: 'viewer /apps/script %U'
+    assert hosted(b'/apps/script', False)['processIdentity'] == '789'
+    registration.get_commandline = lambda: 'other %f'
+    assert hosted(b'/docs/one', False)['processIdentity'] == '789'
+with patch.object(m.os, 'readlink', side_effect=PermissionError()), patch.object(m.os, 'stat') as metadata:
+    metadata.return_value.st_ino = 123
+    assert c.handle('computer.apps', {'identify': True})['apps'][0]['processIdentity'] == '123'
 window = c.handle('computer.windows', {'app':'Fixture app'})['windows'][0]['id']
 base = {'app':'pid:23456789','window_id':window}
 first = c.handle('computer.observe', dict(base, max_elements=100))['snapshot']
@@ -584,7 +623,7 @@ adapter.state = lambda node, state: state == 'ACTIVE'
 assert adapter.focus(focus_node, container)
 print('ok')
 `;
-  const result = spawnSync(python, ['-c', source, script], { encoding: 'utf8', timeout: 10000 });
+  const result = spawnSync(python, ['-', script], { input: source, encoding: 'utf8', timeout: 10000 });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'ok');
 });

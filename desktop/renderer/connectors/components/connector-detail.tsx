@@ -2,6 +2,7 @@ import { useLocale } from '../../shared/hooks/use-locale';
 import { localized, listSeparator } from '../../../shared/i18n';
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
+import { AppAccessSwitch } from '../../shared/components/app-access';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
@@ -75,9 +76,11 @@ export function connectorAccountStatus(
         ? commonText('disconnected')
         : !installed
           ? t('awaitingActivation')
-          : installed.desired_state === 'disabled' || accessDisabled
-            ? t('awaitingConnection')
-            : statusLabel(installed.status);
+          : accessDisabled
+            ? t('appAccessPaused')
+            : installed.desired_state === 'disabled'
+              ? t('awaitingConnection')
+              : statusLabel(installed.status);
   return { active, label };
 }
 
@@ -184,6 +187,7 @@ function ConnectorToolList<T>({
 }
 
 interface ConnectorToolProps {
+  paused?: boolean;
   busy: boolean;
   toolBusy: Set<string>;
   onToggleTool: ToggleTool;
@@ -226,6 +230,8 @@ export function ConnectorDetailView({
   onCancel,
   onOpenAuthorization,
   beingAccess,
+  localAccess,
+  onToggleAccess,
   onRestoreConnection,
   tools,
   toolsLoading,
@@ -264,6 +270,8 @@ export function ConnectorDetailView({
   onCancel: () => void;
   onOpenAuthorization: () => void;
   beingAccess?: HomeConnectorBeingAccess;
+  localAccess?: ReactNode;
+  onToggleAccess?: (enabled: boolean) => void;
   onRestoreConnection: (id: string) => void;
   removalPending: boolean;
   onRemove: (account: HomeConnectorAccount) => void;
@@ -317,6 +325,7 @@ export function ConnectorDetailView({
           </div>
         </div>
         {kit.description && <p className="connector-detail-description">{kit.description}</p>}
+        {localAccess}
         {localKit?.problem && (
           <p className="form-error" role="alert">
             {localKit.problem}
@@ -526,18 +535,16 @@ export function ConnectorDetailView({
                         : t('reconnect')}
                     </button>
                   )}
-                  {item.usable &&
-                    installed &&
-                    (installed.desired_state === 'disabled' || accessDisabled) && (
-                      <button
-                        type="button"
-                        className="connector-account-connect"
-                        onClick={() => onRestoreConnection(installed.id)}
-                        disabled={busy || toolsLoading}
-                      >
-                        {t('connectAccount')}
-                      </button>
-                    )}
+                  {item.usable && installed && installed.desired_state === 'disabled' && (
+                    <button
+                      type="button"
+                      className="connector-account-connect"
+                      onClick={() => onRestoreConnection(installed.id)}
+                      disabled={busy || toolsLoading}
+                    >
+                      {t('connectAccount')}
+                    </button>
+                  )}
                   {detail.pairing === 'weixin_qr' &&
                     item.usable &&
                     item.status !== 'reauth_required' &&
@@ -578,6 +585,31 @@ export function ConnectorDetailView({
           </div>
         </section>
       )}
+      {account &&
+        installation &&
+        beingAccess &&
+        (onToggleAccess ? (
+          <AppAccessSwitch
+            label={t('allowAccount', { account: account.display_name || account.id })}
+            checked={beingAccess.enabled}
+            disabled={
+              busy ||
+              toolsLoading ||
+              toolBusy.size > 0 ||
+              enablingAll ||
+              (!beingAccess.enabled &&
+                (!account.usable ||
+                  account.grant_revoked ||
+                  account.requires_adoption ||
+                  account.status === 'reauth_required' ||
+                  installation.desired_state !== 'enabled' ||
+                  !['ready', 'degraded'].includes(installation.status)))
+            }
+            onChange={onToggleAccess}
+          />
+        ) : (
+          <p className="field-help">{t('accountBindingUnclear')}</p>
+        ))}
       {autoChannel}
       {showFallback && !preview && (!flow || !pendingStatuses.includes(flow.status)) && (
         <div className="connector-connect-panel">
@@ -701,6 +733,7 @@ export function ConnectorDetailView({
         account={account}
         installation={installation}
         busy={busy}
+        paused={beingAccess?.enabled === false}
         toolBusy={toolBusy}
         onToggleTool={onToggleTool}
         tools={tools}
@@ -715,6 +748,7 @@ export function ConnectorDetailView({
 }
 
 export function ConnectorTools({
+  paused,
   installationId,
   busy,
   toolBusy,
@@ -743,7 +777,7 @@ export function ConnectorTools({
         <h4>{commonText('tools')}</h4>
         <div className="connector-action-row">
           {actions}
-          {(onEnableAll || enablingAll) && (
+          {!paused && (onEnableAll || enablingAll) && (
             <button
               type="button"
               disabled={busy || toolsLoading || enablingAll || toolBusy.size > 0}
@@ -811,6 +845,7 @@ export function ConnectorTools({
                 disabled={
                   busy ||
                   enablingAll ||
+                  paused === true ||
                   toolBusy.has(toolKey(tool)) ||
                   (!tool.enabled && !tool.account_authorized)
                 }

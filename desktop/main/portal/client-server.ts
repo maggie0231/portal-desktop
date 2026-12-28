@@ -3,7 +3,8 @@ import type { ClientCapabilityRuntime } from '../capabilities/runtime';
 import { maxComputerResponse } from '../../shared/capabilities/limits';
 import { createServer, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdir, rename, writeFile, rm } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 function validCall(call: CapabilityCall): boolean {
@@ -117,7 +118,9 @@ export class ClientCommandServer {
         }
         const raw = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (
-          (raw?.verb === 'resource-access' || raw?.accessSubject !== undefined) &&
+          (raw?.verb === 'resource-access' ||
+            raw?.verb === 'security-approve' ||
+            raw?.accessSubject !== undefined) &&
           (!this.subject || !raw?.accessSubject || raw.accessSubject !== this.subject())
         ) {
           reply(409, { error: 'Portal account changed' });
@@ -206,6 +209,7 @@ export class ClientCommandServer {
         this.file + '.tmp',
         JSON.stringify({
           port: address.port,
+          pid: process.pid,
           resourceAccess: this.subject ? 1 : undefined,
           token: this.token,
           capabilityProtocol: this.runtime ? 2 : undefined,
@@ -222,9 +226,10 @@ export class ClientCommandServer {
 
   async close() {
     this.invalidate();
+    // Electron does not await asynchronous cleanup in will-quit.
     this.server?.closeAllConnections();
+    rmSync(this.file, { force: true });
     if (this.server) await new Promise<void>((resolve) => this.server!.close(() => resolve()));
     this.server = undefined;
-    await rm(this.file, { force: true });
   }
 }

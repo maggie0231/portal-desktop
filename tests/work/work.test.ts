@@ -829,7 +829,8 @@ it('applies live computer permissions to new Being deletions while preserving pe
     const first = await create('等待审批');
     const second = await create('下一笔操作');
     const pending = remove(first);
-    expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete', {key: expect.stringContaining(first), level: 'manage'});
+    await vi.waitFor(()=>expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenCalledWith('删除任务', '等待审批', expect.any(AbortSignal), true, 'scene-delete', {key: expect.stringContaining(first), level: 'manage'});
 
     mode = 'full-access';
     expect(JSON.parse(await remove(second))).toEqual({ id: second });
@@ -842,7 +843,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
 
     confirm.mockResolvedValueOnce(false);
     expect(JSON.parse(await network.context('imports'))).toEqual({ cancelled: true });
-    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal), false, undefined, { key: expect.stringContaining('imports'), level: 'read' });
+    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', expect.stringContaining('不会开始同步'), expect.any(AbortSignal), false, undefined, { key: expect.stringContaining('imports'), level: 'read' });
     const goal = JSON.parse(await network.context('create-goal {"title":"网站发布"}'));
     const { project } = JSON.parse(await network.context('add-project ' + JSON.stringify({ name: '产品官网', goal_id: goal.id })));
     confirm.mockResolvedValue(false);
@@ -851,6 +852,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
       'delete-project ' + JSON.stringify({ project_id: project.id, deleteTasks: true }),
       'set-agent {"agent_id":"codex","enabled":true}',
     ]) expect(JSON.parse(await network.context(command))).toEqual({ cancelled: true });
+    expect(confirm.mock.calls.slice(2).map(row=>Reflect.get(row,1))).toMatchObject([expect.stringContaining('网站发布'),expect.stringContaining('产品官网'),expect.stringContaining('Codex')]);
     expect(JSON.parse(await network.context('delete-goal ' + JSON.stringify({ goal_id: goal.id })))).toEqual({ id: goal.id });
     expect(JSON.parse(await network.context('delete-project ' + JSON.stringify({ project_id: project.id })))).toEqual({ id: project.id });
     expect(confirm).toHaveBeenCalledTimes(5);
@@ -858,7 +860,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
     mode = 'supervised';
     confirm.mockResolvedValueOnce(true);
     expect(JSON.parse(await remove(first))).toEqual({ id: first });
-    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete', {key: expect.stringContaining(first), level: 'manage'});
+    expect(confirm).toHaveBeenLastCalledWith('删除任务', '等待审批', expect.any(AbortSignal), true, 'scene-delete', {key: expect.stringContaining(first), level: 'manage'});
     expect((await read(first)).status).toBe(404);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

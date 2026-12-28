@@ -1,8 +1,79 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  viewApplication: {
+    en: 'Allow viewing windows in {target}?',
+    zh: '允许查看「{target}」的窗口内容吗？',
+  },
+  controlApplication: {
+    en: 'Allow viewing and controlling {target}, including clicks and typing?',
+    zh: '允许查看和操作「{target}」吗？可以点击和输入内容。',
+  },
+  useLocalApplication: {
+    en: 'Allow running {target} and using its enabled tools? They can change local data.',
+    zh: '允许运行「{target}」并使用它已启用的功能吗？这可能更改本机数据。',
+  },
+  readResource: { en: 'Allow reading {target}?', zh: '允许读取「{target}」吗？' },
+  writeResource: {
+    en: 'Allow reading and modifying {target}?',
+    zh: '允许读取和修改「{target}」吗？',
+  },
+  manageResource: {
+    en: 'Allow managing {target}, including moving, replacing or deleting it?',
+    zh: '允许管理「{target}」吗？包括移动、覆盖或删除。',
+  },
+  manageMove: {
+    en: 'Move “{source}” to “{destination}” and allow management of both files?',
+    zh: '允许将「{source}」移动到「{destination}」，并授予这两个文件的管理权限吗？',
+  },
+  createFileGrant: {
+    en: 'Allow reading and editing files in “{target}”? This will create “{name}”.',
+    zh: '允许读取和修改「{target}」文件夹中的文件吗？本次将创建「{name}」。',
+  },
+  createFileInNewFolderGrant: {
+    en: 'Allow creating the folder “{target}” and reading and editing files in it and its subfolders? This will create “{name}”.',
+    zh: '允许创建文件夹「{target}」，并读写该文件夹及其子文件夹中的文件吗？本次将创建「{name}」。',
+  },
+  createDirectoryGrant: {
+    en: 'Allow creating {target} and reading and editing its contents?',
+    zh: '允许创建文件夹「{target}」并读写其中的内容吗？',
+  },
+  removeConversationGrant: {
+    en: 'Remove the conversation “{target}” from this device?',
+    zh: '允许从本机删除对话「{target}」吗？',
+  },
+  selectedConversation: { en: 'Selected conversation', zh: '所选对话' },
+  readPlugin: { en: 'Allow reading records in {target}?', zh: '允许读取「{target}」中的记录吗？' },
+  writePlugin: {
+    en: 'Allow reading and changing records and preferences in {target}?',
+    zh: '允许读取和修改「{target}」中的记录和设置吗？',
+  },
+  restartService: {
+    en: 'Restart the local service and interrupt active operations',
+    zh: '重启本地服务，会中断正在进行的操作',
+  },
+  signInService: {
+    en: 'Open the browser to connect a service account',
+    zh: '打开浏览器并关联服务账号',
+  },
+  installTaskRuntime: {
+    en: 'Allow downloading and installing the built-in task runner on this computer?',
+    zh: '允许在这台电脑上下载并安装内置任务执行器吗？',
+  },
+  configureTaskModel: {
+    en: 'Allow changing the model settings for the built-in task runner? Future tasks may use a different service.',
+    zh: '允许修改内置任务执行器的模型设置吗？后续任务可能改用其他服务。',
+  },
+  installAndConfigureTaskRuntime: {
+    en: 'Allow installing the built-in task runner and changing its model settings? Future tasks may use a different service.',
+    zh: '允许安装内置任务执行器并修改模型设置吗？后续任务可能改用其他服务。',
+  },
+  localOperation: {
+    en: 'Allow a local program to run on this device? It may change files or access the network.',
+    zh: '允许运行本机程序吗？程序可能修改文件或访问网络。',
+  },
   accessResource: { en: 'Allow access to {target}?', zh: '允许访问「{target}」吗？' },
-  upgradeResource: { en: 'Allow more access to {target}?', zh: '允许提升「{target}」的权限吗？' },
+  upgradeResource: { en: 'Additional access needed', zh: '需要扩大访问权限' },
   operationBlocked: {
     en: 'Access denied. The operation was not performed.',
     zh: '访问已被拒绝，操作未执行。',

@@ -24,17 +24,20 @@ describe('client commands', () => {
     const ready = new Promise<void>(resolve => { shown = resolve; });
     const dialogs = new ApprovalDialogs(view => { if (view) shown(); });
     const approval = new ToolApproval(() => 'supervised', input => dialogs.request(input));
-    const server = new ClientCommandServer(path.join(directory, 'client.json'), () => 'fixture', {'security-approve':(request, signal) => approval.request(request, signal)});
+    const server = new ClientCommandServer(path.join(directory, 'client.json'), () => 'fixture', {'security-approve':(request, signal) => approval.request(request, signal)}, undefined, () => 'owner');
     try {
       await server.start();
       const { port, token } = JSON.parse(await readFile(path.join(directory, 'client.json'), 'utf8'));
-      const post = () => fetch(`http://127.0.0.1:${port}/command`, { method:'POST', headers:{authorization:`Bearer ${token}`}, body:JSON.stringify({
-        endpoint:'fixture',verb:'security-approve',args:JSON.stringify({tool:'portal_exec',workspace:directory,arguments:{command:'echo approved'}}),
+      const post = (accessSubject?:string) => fetch(`http://127.0.0.1:${port}/command`, { method:'POST', headers:{authorization:`Bearer ${token}`}, body:JSON.stringify({
+        endpoint:'fixture',accessSubject,verb:'security-approve',args:JSON.stringify({tool:'portal_exec',workspace:directory,arguments:{command:'echo approved'}}),
       }) }).then(res => res.json());
-      const response = post();
+      expect(await post()).toHaveProperty('error');
+      expect(await post('other')).toHaveProperty('error');
+      expect(dialogs.current()).toBeNull();
+      const response = post('owner');
       await ready;
       const firstId = dialogs.current()!.id;
-      const concurrent = post();
+      const concurrent = post('owner');
       dialogs.answer(firstId, true);
       expect(await response).toEqual({text:'allow-once'});
       await vi.waitFor(() => expect(dialogs.current()?.id).toBeTruthy());

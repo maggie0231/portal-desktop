@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -107,6 +108,7 @@ type CardActions = Pick<
 export function ConnectorCatalog({
   catalog,
   catalogQuery,
+  extraLocal,
   catalogEnabled,
   installations,
   installationsAvailable = true,
@@ -114,7 +116,7 @@ export function ConnectorCatalog({
   onClear,
   showEmpty,
   ...actions
-}: Omit<Catalog['list'], 'onInstallLocal'> & CardActions) {
+}: Omit<Catalog['list'], 'onInstallLocal'> & CardActions & { extraLocal?: ReactNode }) {
   const installedKits: HomeConnectorCatalogItem[] = [];
   const usedKits: HomeConnectorCatalogItem[] = [];
   const availableKits: HomeConnectorCatalogItem[] = [];
@@ -153,7 +155,9 @@ export function ConnectorCatalog({
       />
       <ConnectorGroup {...actions} title={t('recommended')} kits={availableKits} recommended />
       <ConnectorGroup {...actions} title={t('unavailable')} kits={unavailableKits} disabled />
-      {showEmpty &&
+      {extraLocal}
+      {!extraLocal &&
+        showEmpty &&
         empty &&
         (catalogQuery.trim() || runtimeFilter !== 'all' ? (
           <EmptyResults

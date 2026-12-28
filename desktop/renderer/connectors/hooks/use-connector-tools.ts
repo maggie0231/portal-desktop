@@ -119,14 +119,17 @@ export function useConnectorTools({
     setToolsError('');
     try {
       const readTools = () => api.tools(installationId).then(scopedTools);
-      const [initialTools, access] = await Promise.all([
+      // Paused installations can still be re-enabled if tool discovery is unavailable.
+      const [initialTools, access] = await Promise.allSettled([
         readTools(),
         botChannel ? undefined : api.beingAccess(installationId),
       ]);
       if (request !== toolRequest.current) return;
-      setBeingAccess({ installationId, access });
-      let result = initialTools;
-      if (!result.length) {
+      if (access.status === 'rejected') throw access.reason;
+      setBeingAccess({ installationId, access: access.value });
+      if (initialTools.status === 'rejected') throw initialTools.reason;
+      let result = initialTools.value;
+      if (!result.length && access.value?.enabled !== false) {
         toolsCache.current.delete(installationId);
         setTools(undefined);
         for (let retry = 0; retry < 3 && !result.length; retry++) {
@@ -140,7 +143,7 @@ export function useConnectorTools({
           return;
         }
       }
-      toolsCache.current.set(installationId, { tools: result, access });
+      toolsCache.current.set(installationId, { tools: result, access: access.value });
       toolsInstallation.current = installationId;
       setTools(result);
     } catch (e) {
@@ -183,6 +186,15 @@ export function useConnectorTools({
     toolsCache.current.clear();
     resetTools();
   });
+
+  const refreshAccess = useMemoizedFn(
+    (installationId: string, access?: HomeConnectorBeingAccess) => {
+      toolsCache.current.delete(installationId);
+      if (activeInstallationId !== installationId) return;
+      if (access) setBeingAccess({ installationId, access });
+      return loadTools(installationId, true);
+    },
+  );
 
   const refreshAuthorizedTools = (installationId: string) => {
     toolsCache.current.delete(installationId);
@@ -412,6 +424,7 @@ export function useConnectorTools({
     resetTools,
     clearTools,
     refreshAuthorizedTools,
+    refreshAccess,
     loadTools,
     toggleTool,
     enableAllTools: canEnableAll ? enableAllTools : undefined,

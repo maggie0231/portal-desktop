@@ -295,6 +295,12 @@ try {
   await button('添加其他账户').click();
   await button('Second account 已连接').waitFor();
   await page.waitForFunction(() => connectorFixture.toolCalls.at(-1) !== 'github-account-install');
+  const secondAccess = settings.getByRole('switch', { name: '允许使用账号 Second account', exact: true });
+  await secondAccess.click();
+  await button('Second account 已暂停使用').waitFor();
+  assert.equal(await page.evaluate(() => connectorFixture.accesses['github-account-install'].enabled), true);
+  await secondAccess.click();
+  await button('Second account 已连接').waitFor();
   await button('baiye0 已连接').click();
   await page.waitForFunction(() => connectorFixture.toolCalls.at(-1) === 'github-account-install');
   await remove('移除 Second account');
@@ -307,21 +313,38 @@ try {
   await button('baiye0 待连接').waitFor();
   await settings.getByText('连接已停用，请在账号旁重新连接。', { exact: true }).waitFor();
   await button('已启用 2/3 个').waitFor();
+  if (await toolsToggle.getAttribute('aria-expanded') === 'false') await toolsToggle.click();
   assert(await settings.getByRole('switch', { name: 'create_issue', exact: true }).isChecked());
   await button('连接账号').click();
   await button('baiye0 已连接').waitFor();
   await button('已启用 2/3 个').waitFor();
   assert.equal(await page.evaluate(() => connectorFixture.lifecycleCalls.at(-1).action), 'enable');
   const previewCount = await page.evaluate(() => connectorFixture.previews.length);
-  await page.evaluate(() => { connectorFixture.accesses['github-account-install'].enabled = false; });
-  await refresh();
+  const accountAccess = settings.getByRole('switch', { name: '允许使用账号 baiye0', exact: true });
+  const toolWrites = await page.evaluate(() => connectorFixture.toolUpdates.length);
+  await accountAccess.click();
+  await button('baiye0 已暂停使用').waitFor();
   await button('已启用 2/3 个').waitFor();
-  await button('连接账号').waitFor();
+  if (await toolsToggle.getAttribute('aria-expanded') === 'false') await toolsToggle.click();
+  assert(await writeTool.isDisabled());
+  assert(await writeTool.isChecked());
   await page.evaluate(() => { connectorFixture.conflictAccess = true; });
-  await button('连接账号').click();
+  await accountAccess.click();
   await settings.getByRole('alert').filter({ hasText: 'Being 工具授权已变化' }).waitFor();
-  await button('连接账号').click();
+  await accountAccess.click();
+  await button('baiye0 已连接').waitFor();
   await button('已启用 2/3 个').waitFor();
+  assert.equal(await page.evaluate(() => connectorFixture.toolUpdates.length), toolWrites);
+  await page.evaluate(() => {
+    const f = connectorFixture;
+    f.addAccount('GitHub', 'shared', 'Shared binding', false).installation_ids = ['github-account-install'];
+  });
+  await refresh();
+  await settings.getByText('此账号没有独立的安装记录，无法单独切换权限。', { exact: true }).waitFor();
+  assert.equal(await accountAccess.count(), 0);
+  await page.evaluate(() => { connectorFixture.accounts.GitHub = connectorFixture.accounts.GitHub.filter(row => row.id !== 'shared'); });
+  await refresh();
+  await accountAccess.waitFor();
   assert.equal(await page.evaluate(() => connectorFixture.previews.length), previewCount, 'Restoring a previous disabled connection does not restart account authorization');
   // Partial failure reconciles completed removals; retries use the same uncertain request.
   await page.evaluate(() => {

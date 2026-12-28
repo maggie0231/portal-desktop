@@ -373,6 +373,22 @@ describe('desktop lifecycle', () => {
 });
 
 describe('Portal save input boundary', () => {
+  it.each(['supervised', 'full-access'] as const)('keeps %s when saving a stale settings draft', async permissionMode => {
+    const { registerPortalIpc } = await import('../../desktop/main/portal/ipc');
+    const handlers = new Map<string, (...args: any[]) => unknown>();
+    const save = vi.fn();
+    registerPortalIpc({
+      handle: (channel, callback) => { handlers.set(channel, callback); },
+      exclusive: new MutationQueue().run,
+      controller: { save } as unknown as import('../../desktop/main/portal/controller').PortalController,
+      beforeSave: vi.fn(),
+      afterSave: vi.fn(),
+      snapshot: () => ({ settings: { hasToken: true, permissionMode } } as import('../../desktop/shared/types').Snapshot),
+    });
+    await handlers.get('beings:save')!({ allowExec: false, permissionMode: permissionMode === 'supervised' ? 'full-access' : 'supervised' });
+    expect(save).toHaveBeenCalledExactlyOnceWith({ allowExec: false, permissionMode }, undefined);
+  });
+
   it('rejects invalid setup before cancelling current work and forwards valid input', async () => {
     const { registerPortalIpc } = await import('../../desktop/main/portal/ipc');
     const handlers = new Map<string, (...args: any[]) => unknown>();

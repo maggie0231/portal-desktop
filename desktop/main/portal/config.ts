@@ -2,6 +2,12 @@ import { workRunGroupLimit } from '../../shared/work/executor';
 import type { Settings } from '../../shared/types';
 import { permissionMode } from '../../shared/security';
 
+// The service outlives Desktop. Never bake a revocable full-access decision
+// into its command line or generated configuration.
+export function backgroundSettings(settings: Settings): Settings {
+  return { ...settings, permissionMode: 'supervised' };
+}
+
 export const taskRuntimeHint =
   'In the desktop task environment, use python3 or python, node and pnpm directly via portal_exec when available. Respect project environments and lockfiles. Bundled Python includes numpy, pandas, PIL, docx, pptx, openpyxl, xlsxwriter, lxml and pypdf. Use these offline before installing anything. For a first Office or data import, set timeout_secs to 120. Reopen generated files to check the result.';
 

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
 import { pathToFileURL } from 'node:url';
+import { externalExecutorNames } from '../../shared/work/executor';
 import { workDispatchReply } from '../../shared/work/prompts';
 import {
   workLatestDelivery,
@@ -39,6 +40,68 @@ import { runResultPhase } from './runs/collection';
 import { projectRuleFields, projectGoal } from './routes/projects';
 import { launchNativeSession } from './runs/sessions';
 import type { WorkState } from './runtime';
+
+async function commandImpact(
+  ctx: WorkState,
+  endpoint: string,
+  command: string,
+  input: Record<string, unknown>,
+) {
+  if (command === 'imports') return t('importVisibility');
+  if (command === 'set-imports' || command === 'change-imports') {
+    const counts = (value: unknown) => {
+      const selected = value as { projectIds?: unknown; taskIds?: unknown };
+      return {
+        projects: Array.isArray(selected?.projectIds) ? selected.projectIds.length : 0,
+        tasks: Array.isArray(selected?.taskIds) ? selected.taskIds.length : 0,
+      };
+    };
+    return command === 'set-imports'
+      ? t('syncSelection', counts(input))
+      : [
+          input.add && t('syncStart', counts(input.add)),
+          input.remove && t('syncStop', counts(input.remove)),
+        ]
+          .filter(Boolean)
+          .join('\n');
+  }
+  if (command === 'connect-agent' || command === 'set-agent') {
+    const id = String(input.agent_id);
+    const name = Object.hasOwn(externalExecutorNames, id)
+      ? externalExecutorNames[id as keyof typeof externalExecutorNames]
+      : id === 'internal'
+        ? t('builtInSubagent')
+        : undefined;
+    return name
+      ? t(
+          command === 'connect-agent'
+            ? 'connectWorkAgent'
+            : input.enabled === true
+              ? 'enableWorkAgent'
+              : 'disableWorkAgent',
+          { name },
+        )
+      : undefined;
+  }
+  const data = await ctx.items.read(endpoint);
+  if (command === 'delete-project')
+    return (await ctx.projects.list(endpoint, data)).find((row) => row.id === input.project_id)
+      ?.name;
+  if (command === 'delete-goal') return data.goals?.find((row) => row.id === input.goal_id)?.title;
+  if (command === 'delete') return data.items.find((row) => row.id === input.item_id)?.title;
+  const blocker = openBlockers(data).find((row) => row.id === input.id);
+  if (blocker)
+    return [
+      blocker.title,
+      t(
+        input.action === 'retry'
+          ? 'workRetry'
+          : input.action === 'ignore'
+            ? 'workIgnore'
+            : 'workAbandon',
+      ),
+    ].join(' · ');
+}
 
 function contextPage(ctx: WorkState, snapshot: string, offset: number, endpoint: string) {
   const saved = ctx.contexts.get(snapshot);
@@ -416,14 +479,21 @@ export async function workContext(
         (command === 'delete-goal' && !input.deleteProjects) ||
         (command === 'delete-project' && !input.deleteTasks);
       if (!livePermissionMode || ctx.host.permissionMode() !== 'full-access') {
+        const impact = await commandImpact(ctx, endpoint, command, input);
+        ctx.checkRequest(endpoint, signal);
         const allowed = await ctx.host.confirmCommand(
           spec.confirm,
-          deletionScope + JSON.stringify(input, null, 2),
+          [impact, deletionScope.trim()].filter(Boolean).join('\n'),
           signal ?? new AbortController().signal,
           livePermissionMode,
           commandScene,
           {
-            key: JSON.stringify([command, url.pathname, url.search]),
+            key: JSON.stringify([
+              command,
+              url.pathname,
+              url.search,
+              ...(command === 'resolve-blocker' ? [input.id, input.action] : []),
+            ]),
             level: spec.method === 'GET' ? 'read' : spec.method === 'DELETE' ? 'manage' : 'write',
           },
         );
@@ -637,16 +707,15 @@ export async function workContext(
         ? await prepareWorkProjectDirectory(input.directory, input.create_directory === true)
         : undefined;
     let directory = prepared?.directory;
+    let committed: undefined | (() => Promise<void>);
     if (prepared) {
       if (ctx.host.authorizeDirectory) {
-        if (
-          !(await ctx.host.authorizeDirectory(
-            prepared.directory,
-            signal ?? new AbortController().signal,
-            sceneId,
-          ))
-        )
-          return JSON.stringify({ cancelled: true });
+        committed = await ctx.host.authorizeDirectory(
+          prepared.directory,
+          prepared.create,
+          signal ?? new AbortController().signal,
+          sceneId,
+        );
       } else if (
         ctx.host.permissionMode() !== 'full-access' &&
         !(await ctx.host.confirmCommand(
@@ -673,6 +742,7 @@ export async function workContext(
           undefined,
           prepared,
         );
+    await committed?.();
     return JSON.stringify({
       project,
       usage: project.directory ? projectHints.linked : projectHints.standalone,

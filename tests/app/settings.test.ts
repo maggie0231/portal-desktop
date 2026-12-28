@@ -129,3 +129,27 @@ it('preserves client name and credentials when reusing a legacy TOML and reports
     expect(store.connection?.token).toBe('current');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+it('resets full access across logout and account changes, preserving it for a credential refresh',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'mode-'));
+ const storage={isEncryptionAvailable:()=>true, encryptString:(value:string)=>Buffer.from(value),decryptString:(value:Buffer)=>value.toString()};
+ try{
+ const store=new SettingsStore(dir,storage,process.execPath);
+ await store.load();
+ await store.save({...store.settings,workspace:dir,connectionLink:'https://example.org/test/?token=first'});
+ const home={...store.connection!,homeAccountId:'one'};
+ await store.save(store.settings,true,home);
+ await store.save({...store.settings,permissionMode:'full-access'},true,home);
+ await store.save(store.settings,true,{...home,token:'second'});
+ expect(store.settings.permissionMode).toBe('full-access');
+ await store.save(store.settings,true,{...home,homeAccountId:'two'});
+ expect(store.settings.permissionMode).toBe('supervised');
+ await store.save({...store.settings,permissionMode:'full-access'},true,{...home,homeAccountId:'two'});
+ expect(store.settings.permissionMode).toBe('full-access');
+ await store.forgetConnection();
+ expect(store.settings.permissionMode).toBe('supervised');
+ const fresh=new SettingsStore(dir,storage,process.execPath);
+ await fresh.load();
+ expect(fresh.settings.permissionMode).toBe('supervised');
+ }finally{await rm(dir,{recursive:true,force:true})}
+});

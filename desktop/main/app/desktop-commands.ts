@@ -1,4 +1,4 @@
-import { ResourceAccess } from '../portal/access';
+import { ResourceAccess, type AccessContext } from '../portal/access';
 import { permissionSubject } from '../portal/service-record';
 import { ClientCapabilityRuntime } from '../capabilities/runtime';
 import { PortalComputer } from '../computer/capability';
@@ -30,11 +30,16 @@ import { ToolApproval, type ApprovalPrompt } from '../chat/tool-approval';
 export async function createDesktopCommands(options: {
   chatCacheScope(endpoint: string): string;
   computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined;
+  resourceTurn(endpoint: string, sceneId: string): AbortSignal | undefined;
+  recoverResourceTurn(sceneId: string, signal: AbortSignal): Promise<AbortSignal | undefined>;
   superviseComputerTask(): boolean;
   approvalContext?(
     endpoint: string,
     taskId: string,
-  ): Promise<Pick<ApprovalPrompt, 'taskTitle' | 'sceneId'> & { accessTask?: string }>;
+  ): Promise<
+    Pick<ApprovalPrompt, 'taskTitle' | 'sceneId'> &
+      Pick<AccessContext, 'deliveryInputs'> & { accessTask?: string }
+  >;
   sceneContext(endpoint: string, sceneId: string, id: string): string;
   checkWorkdir(endpoint: string, args: string): Promise<string>;
   workContext?(
@@ -85,7 +90,7 @@ export async function createDesktopCommands(options: {
         });
     },
     logApproval,
-    () => store.connection?.endpoint ?? '',
+    () => (store.connection ? permissionSubject(store.connection) : ''),
   );
   app.once('before-quit', () => approvalDialogs.cancel('quit'));
   const toolApproval = new ToolApproval(
@@ -105,7 +110,11 @@ export async function createDesktopCommands(options: {
           : undefined);
       if (input.signal.aborted || endpoint !== store.connection?.endpoint)
         throw new Error(t('approvalCancelled'));
-      if (input.resource && store.settings.permissionMode === 'full-access') return true;
+      if (
+        (input.portal || input.resource || input.computer?.followsPortal()) &&
+        store.settings.permissionMode === 'full-access'
+      )
+        return true;
       const window = getWindow();
       if (!window || window.isDestroyed()) throw new Error(t('approvalWindowUnavailable'));
       windowPresentation(window).show();
@@ -119,6 +128,7 @@ export async function createDesktopCommands(options: {
         ? {
             subject: permissionSubject(store.connection),
             workspace: store.workspaceRoot,
+            allowExec: store.settings.allowExec,
             mode: permissionMode(store.settings.permissionMode),
           }
         : undefined,
@@ -130,6 +140,7 @@ export async function createDesktopCommands(options: {
             ? { endpoint: store.connection.endpoint, sceneId: input.sceneId }
             : undefined,
       }),
+    options.recoverResourceTurn,
   );
   const accessContext = async (
     endpoint: string,
@@ -148,8 +159,9 @@ export async function createDesktopCommands(options: {
       sceneId,
       taskId: taskId ?? undefined,
       task: owner?.accessTask,
+      deliveryInputs: owner?.deliveryInputs,
       askPerRequest: !!taskId && options.superviseComputerTask(),
-      turn: !taskId && sceneId ? options.computerTurn(endpoint, sceneId) : undefined,
+      turn: !taskId && sceneId ? options.resourceTurn(endpoint, sceneId) : undefined,
     };
   };
   const driver = computerDriver(nativeResource());
@@ -185,7 +197,7 @@ export async function createDesktopCommands(options: {
         superviseTask: options.superviseComputerTask,
         authorize: async (key, label, level, context) =>
           access.authorize(
-            { key, label, level, kind: 'app' },
+            { key, label, level, kind: 'app', processOnly: context.processOnly },
             await accessContext(context.endpoint, context.sceneId, context.signal, context.taskId),
           ),
       },
@@ -224,7 +236,7 @@ export async function createDesktopCommands(options: {
             ),
         ),
       'resource-access': (request, signal) => access.handle(request, signal, accessContext),
-      'security-approve': (request, signal) => toolApproval.request(request, signal),
+      'security-approve': (request, signal) => toolApproval.request(request, signal, access),
       'home-web': (request, signal) => options.homeWeb(request.args, signal),
       'workdir-check': ({ endpoint, args }) => options.checkWorkdir(endpoint, args),
     } satisfies HostCommands,
@@ -247,12 +259,27 @@ export async function createDesktopCommands(options: {
             allowExec: store.settings.allowExec,
             permissionMode: permissionMode(store.settings.permissionMode),
           },
-          async (key, label) =>
-            access.authorize(
+          async (key, id) => {
+            const plugin = plan.capability === 'plugins';
+            const label = plugin
+              ? (await plugins.list()).plugins.find((p) => p.enabled && p.manifest.id === id)
+                  ?.manifest.name
+              : chatSessions?.list(context.endpoint).find((scene) => scene.scene_id === id)
+                  ?.scene_meta.scene_label || t('selectedConversation');
+            if (!label) throw new Error(t('operationBlocked'));
+            return access.authorize(
               {
                 kind: 'tool',
                 key,
                 label,
+                message: t(
+                  plugin
+                    ? plan.effect === 'read'
+                      ? 'readPlugin'
+                      : 'writePlugin'
+                    : 'removeConversationGrant',
+                  { target: label },
+                ),
                 level:
                   plan.effect === 'read'
                     ? 'read'
@@ -266,7 +293,8 @@ export async function createDesktopCommands(options: {
                 context.signal,
                 context.taskId,
               ),
-            ),
+            );
+          },
         );
         if (context.endpoint !== store.connection?.endpoint)
           throw new Error(t('connectionChanged'));

@@ -1,6 +1,10 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  kitAccessUnavailable: {
+    en: 'Check that Portal is running and refresh the app permissions.',
+    zh: '请确认 Portal 正在运行，然后刷新应用权限。',
+  },
   manifestLimit: { en: 'manifest.json exceeds 1 MB.', zh: 'manifest.json 超过 1 MB。' },
   nameFormat: {
     en: 'Use only letters, digits, hyphens, or underscores in the Kit name.',

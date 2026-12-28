@@ -1,3 +1,4 @@
+import { LocalKitAccess } from '../../shared/components/app-access';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/town';
 import { t as commonText } from '../../shared/locales/common';
@@ -875,6 +876,13 @@ export function LocalKitDetail({ town, kit }: { town: TownModel; kit: LocalKit }
       <InstalledKitStatus kit={kit} />
       <p>{kit.description}</p>
       <code className="local-path">{kit.directory}</code>
+      {!kit.problem && town.api.kitAccess && (
+        <LocalKitAccess
+          key={JSON.stringify([kit.directory, kit.installSource?.sha256])}
+          kit={kit}
+          access={town.api.kitAccess}
+        />
+      )}
       <div className="kit-actions">
         <button
           className="scene-select"

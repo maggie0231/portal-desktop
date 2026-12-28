@@ -14,6 +14,7 @@ import {
 import type { ApprovalSlot } from '../../shared/components/chat-host';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../../shared/components/dialog';
+import { Icon } from '../../shared/icons/icon';
 import { PermissionIcon } from '../../shared/icons/permission';
 import { permissionChoices } from '../../shared/lib/permissions';
 import type { AppModel } from '../models/app';
@@ -75,15 +76,7 @@ export function PermissionSettings({
     setBusy(true);
     setError('');
     try {
-      if (app.api.setToolApprovalMode) {
-        if (approval && !approval.livePermissionMode) throw new Error(t('permissionsUnavailable'));
-        await app.api.setToolApprovalMode(approval?.id, nextMode);
-        app.applySnapshot(await app.api.snapshot());
-      } else {
-        app.applySnapshot(
-          await app.api.save({ ...app.snapshot.settings, permissionMode: nextMode }),
-        );
-      }
+      await app.changePermissionMode(nextMode, approval);
       close();
     } catch (e) {
       setError(e instanceof Error ? e.message : t('couldntApplyPermissions'));
@@ -133,7 +126,7 @@ export function PermissionSettings({
           aria-checked={choice.value === mode}
           tabIndex={choice.value === mode ? 0 : -1}
           data-mode={choice.value}
-          disabled={busy || !app.snapshot?.settings.hasToken}
+          disabled={busy || !app.snapshot?.settings.hasToken || !app.api.setToolApprovalMode}
           onClick={() => void apply(choice.value)}
         >
           <PermissionIcon mode={choice.value} />
@@ -277,6 +270,16 @@ export function ToolApprovalDialog({
         action === 'allow' || action === 'deny' ? allowed : action,
       );
       if (inline && target && request && after) {
+        const receipt =
+          action === 'allow-turn' && turnChoice
+            ? turnChoice.receipt
+            : action === 'always'
+              ? t('alwaysAllowed')
+              : action === 'task'
+                ? t('taskAllowed')
+                : t(allowed ? 'requestAllowed' : 'requestDenied');
+        const folderWrite =
+          request.resource?.kind === 'folder' && request.resource.level === 'write';
         inline.remember({
           id,
           scene: target.sceneId,
@@ -285,12 +288,14 @@ export function ToolApprovalDialog({
           card: (
             <details className={styles.receipt} data-approved={allowed}>
               <summary>
-                <strong>
-                  {action === 'allow-turn' && turnChoice
-                    ? turnChoice.receipt
-                    : t(allowed ? 'requestAllowed' : 'requestDenied')}
-                </strong>
-                <span>{request.command || request.message}</span>
+                <strong>{receipt}</strong>
+                <span>
+                  {folderWrite && request.resource
+                    ? t('folderWriteReceipt', { folder: request.resource.label })
+                    : request.legacyPortal
+                      ? request.message
+                      : request.command || request.message}
+                </span>
                 <small>{commonText('viewDetails')}</small>
               </summary>
               <pre className={styles.request}>{request.detail}</pre>
@@ -324,10 +329,9 @@ export function ToolApprovalDialog({
       </button>
     );
   // Native buttons activate on Space keyup. A new request needs fresh button press state.
-  const deviceSettings = Boolean(
-    (inline || turnChoice) && request?.livePermissionMode && app.api.setToolApprovalMode,
-  );
-  const allowButton = request?.resource ? (
+  const mode = app.snapshot?.settings.permissionMode ?? 'supervised';
+  const chooseDuration = request?.resource && request.scope !== 'turn';
+  const allowButton = chooseDuration ? (
     <div className={styles.duration} key={id}>
       <button
         type="button"
@@ -348,9 +352,7 @@ export function ToolApprovalDialog({
           if (value === 'task' || value === 'request' || value === 'always') void answer(value);
         }}
       >
-        <option value="" disabled>
-          ▾
-        </option>
+        <option value="" disabled hidden />
         <option value="task">{t('grantTask')}</option>
         <option value="request">{commonText('askEveryTime')}</option>
         <option value="always">{t('grantAlways')}</option>
@@ -381,71 +383,50 @@ export function ToolApprovalDialog({
   );
   const card = (
     <>
-      <header className={styles.header}>
-        <span className={styles.headerIcon}>{!inline && <PermissionIcon />}</span>
-        <div>
-          <h2 id="tool-approval-title">{t('thisActionNeedsYourPermission')}</h2>
-          <p>
-            {request?.title}
-            {!turnChoice && !request?.resource && (
-              <>
-                {' · '}
-                {request?.scope === 'turn'
-                  ? commonText('permissionLastsForThisTurn')
-                  : commonText('onlyAppliesToThisCall')}
-              </>
-            )}
-          </p>
-        </div>
-        {inline ? (
-          <span className={styles.pendingBadge}>{t('orbWaiting')}</span>
-        ) : (
-          <button
-            type="button"
-            aria-label={commonText('close')}
-            aria-disabled={busy}
-            title={t('approvalLater')}
-            data-approval-action="close"
-            onClick={() => {
-              if (!busy) setCollapsed(id);
-            }}
-          >
-            ×
-          </button>
-        )}
-      </header>
-      <div className={styles.body}>
+      <div className={styles.approvalContent}>
+        <header className={styles.approvalHeader}>
+          <div>
+            <h2 id="tool-approval-title">{request?.message}</h2>
+            <p>
+              {[
+                request?.title,
+                request?.taskTitle,
+                request?.resource?.kind === 'folder' && t('grantDescendants'),
+                request?.resource?.kind === 'file' &&
+                  !request.resource.destination &&
+                  t('grantFileOnly'),
+                !request?.resource &&
+                  !turnChoice &&
+                  (request?.scope === 'turn'
+                    ? commonText('permissionLastsForThisTurn')
+                    : commonText('onlyAppliesToThisCall')),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+          {!inline && (
+            <button
+              type="button"
+              aria-label={commonText('close')}
+              aria-disabled={busy}
+              title={t('approvalLater')}
+              data-approval-action="close"
+              onClick={() => {
+                if (!busy) setCollapsed(id);
+              }}
+            >
+              <Icon name="chat-close" width="16" height="16" />
+            </button>
+          )}
+        </header>
         {request?.scopeChanged && <p role="alert">{commonText('approvalChanged')}</p>}
-        {(request?.taskId || request?.sceneId) && (
-          <p className={styles.note}>
-            {t('approvalTask')} · {request.taskTitle || request.taskId || request.sceneId}
-          </p>
-        )}
-        {request?.resource && (
-          <p className={styles.note}>
-            {t(
-              request.resource.level === 'read'
-                ? 'grantRead'
-                : request.resource.kind === 'app'
-                  ? 'grantControl'
-                  : request.resource.level === 'manage'
-                    ? 'grantManage'
-                    : 'grantWrite',
-            )}
-            {request.resource.kind === 'folder' && ' · ' + t('grantDescendants')}
-          </p>
-        )}
-        {(!inline || request?.resource) && (
-          <strong className={styles.action}>{request?.message}</strong>
-        )}
-        {request?.resource ? (
-          request.detail !== request.resource.label && (
-            <details>
-              <summary>{t('approvalParameters')}</summary>
-              <pre className={styles.request}>{request.detail}</pre>
-            </details>
-          )
-        ) : inline && request?.command ? (
+        {request?.resource ? null : request?.legacyPortal ? (
+          <details>
+            <summary>{t('approvalParameters')}</summary>
+            <pre className={styles.request}>{request.detail}</pre>
+          </details>
+        ) : request?.command ? (
           <div className={styles.command}>
             <div>
               {request.isolation
@@ -475,21 +456,18 @@ export function ToolApprovalDialog({
         ) : (
           <pre className={styles.request}>{request?.detail}</pre>
         )}
-        {!inline && !turnChoice && <p className={styles.note}>{t('approvalWaitForever')}</p>}
         {error && (
           <p role="alert" className="form-error">
             {error}
           </p>
         )}
-      </div>
-      <footer className={styles.footer}>
         {turnChoice && (
           <p className={styles.turnScope} id="tool-approval-scope">
             {turnChoice.description}
           </p>
         )}
-        {inline && allowButton}
-        {inline && turnButton}
+      </div>
+      <footer className={styles.footer}>
         {request?.livePermissionMode && (
           <button
             type="button"
@@ -497,30 +475,31 @@ export function ToolApprovalDialog({
             className={styles.manage}
             aria-disabled={busy}
             data-approval-action="settings"
+            aria-haspopup="menu"
+            aria-expanded={settings?.id === id}
             onClick={(event) => {
               if (!id || busy) return;
               logApproval({ event: 'settings-opened', id });
               setSettings({ id, anchor: event.currentTarget.getBoundingClientRect() });
             }}
           >
-            {request.resource
-              ? commonText('standardAccess')
-              : deviceSettings
-                ? t('devicePermissions')
-                : t('changePermissions')}
+            <PermissionIcon mode={mode} />
+            {permissionChoices.find((choice) => choice.value === mode)?.title}
+            <Icon name="chat-chevron-down" />
           </button>
         )}
-        <button
-          type="button"
-          aria-disabled={busy}
-          data-approval-action="deny"
-          onClick={(event) => void answer('deny', event)}
-        >
-          {commonText('deny')}
-        </button>
-        {!inline && turnButton}
-        {!inline && allowButton}
-        {inline && !turnChoice && <p className={styles.note}>{t('approvalWaitForever')}</p>}
+        {turnButton}
+        <div className={styles.actions}>
+          <button
+            type="button"
+            aria-disabled={busy}
+            data-approval-action="deny"
+            onClick={(event) => void answer('deny', event)}
+          >
+            {commonText('deny')}
+          </button>
+          {allowButton}
+        </div>
       </footer>
       {settings && settings.id === id && request && (
         <PermissionSettings
@@ -537,14 +516,13 @@ export function ToolApprovalDialog({
       <section
         key={id}
         role="region"
-        aria-labelledby="tool-approval-title"
-        className={styles.dialog}
+        aria-label={t('thisActionNeedsYourPermission')}
+        className={`${styles.dialog} ${styles.approval}`}
         id="tool-approval-dialog"
         aria-busy={busy}
         onKeyDownCapture={guardActivation}
       >
-        {request?.message && <p className={styles.approvalIntro}>{request.message}</p>}
-        <div className={styles.approvalCard}>{card}</div>
+        {card}
       </section>,
       inline.node,
     );
@@ -557,8 +535,9 @@ export function ToolApprovalDialog({
       dismissOnBackdrop={false}
       onClose={() => setCollapsed(id)}
       onKeyDownCapture={guardActivation}
-      className={styles.dialog}
-      aria-labelledby="tool-approval-title"
+      className={`${styles.dialog} ${styles.approval}`}
+      aria-label={t('thisActionNeedsYourPermission')}
+      aria-describedby="tool-approval-title"
     >
       {card}
     </Dialog>

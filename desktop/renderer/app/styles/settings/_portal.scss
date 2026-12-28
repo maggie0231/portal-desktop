@@ -146,24 +146,11 @@
   border-top: 1px solid var(--line);
 }
 
-.portal-config-options > h3,
-.portal-config .permission-section-heading {
+.portal-config-options > h3 {
   margin: 0 0 var(--space-sm);
   font-size: var(--font-ui);
   line-height: var(--lh-heading);
   font-weight: 600;
-}
-
-#client-settings-dialog .portal-config .permission-settings-section {
-  margin: var(--space-lg) 0 0;
-  padding: var(--space-lg) 0 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
-}
-
-.portal-config .permission-note {
-  margin: var(--space-sm) 0 0;
 }
 
 .portal-config #existing-config-note {

@@ -274,6 +274,7 @@ export class SettingsStore {
     this.directLoom = false;
     this.settings = {
       ...this.settings,
+      permissionMode: 'supervised',
       endpoint: '',
       being: '',
       hasToken: false,
@@ -417,7 +418,12 @@ export class SettingsStore {
       const fullAccessProof =
         mode === 'full-access'
           ? createHmac('sha256', connection.token || connection.relaySecret)
-              .update('portal-desktop/full-access/' + connection.endpoint)
+              .update(
+                'portal-desktop/full-access/' +
+                  connection.endpoint +
+                  '/' +
+                  permissionSubject(connection),
+              )
               .digest('base64')
           : undefined;
       await writeFile(

@@ -4,7 +4,7 @@ import type { createStreamActivity } from './stream-activity';
 import type { ReplyWaitDiagnostics } from '../../shared/models/chat-activity';
 import type { createConnectionMonitor } from './transport';
 import { messageScene } from '../models/scenes';
-import { ChatEventDecoder } from './sse';
+import { ChatEventDecoder } from '../../../shared/chat/sse';
 import {
   isActiveStream,
   probeStream,

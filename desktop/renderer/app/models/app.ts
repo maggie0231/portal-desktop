@@ -22,6 +22,7 @@ import { BeingModel } from '../../chat/models/being-model';
 import { beingModelRequest } from '../../shared/services/being-model';
 import type { ChatHost } from '../../shared/services/chat-host';
 import type { DesktopAPI, Snapshot, SaveSettings } from '../../../shared/types';
+import type { PermissionMode, ToolApprovalView } from '../../../shared/security';
 import type { ClientStartup, NotificationSettings } from '../../../shared/host/system';
 import type { ChatSceneActivity } from '../../../shared/chat/activity';
 import { readChatLayout, type ChatLayout } from '../../shared/lib/chat-layout';
@@ -79,6 +80,21 @@ export class AppModel extends Store {
     this.permissionSettingsOpen = false;
     this.changed();
   };
+  async changePermissionMode(mode: PermissionMode, approval?: ToolApprovalView) {
+    const current = this.snapshot;
+    if (!current || current.settings.permissionMode === mode) return;
+    if (approval && !approval.livePermissionMode) throw new Error(t('permissionsUnavailable'));
+    if (!this.api.setToolApprovalMode) throw new Error(t('couldntApplyPermissions'));
+    await this.api.setToolApprovalMode(approval?.id, mode);
+    const next = await this.api.snapshot();
+    if (
+      this.snapshot?.deliveryScope === current.deliveryScope &&
+      next.deliveryScope === current.deliveryScope &&
+      this.snapshot?.settings.endpoint === current.settings.endpoint &&
+      next.settings.endpoint === current.settings.endpoint
+    )
+      this.applySnapshot(next);
+  }
   snapshot?: Snapshot;
   homeState?: HomeState;
   homeBusy?: HomeAction;

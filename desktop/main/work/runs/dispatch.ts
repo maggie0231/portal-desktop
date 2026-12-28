@@ -18,6 +18,7 @@ import {
   workLatestDelivery,
   workTitleFromMessage,
   type WorkDirectory,
+  type WorkDeliveryFile,
   type WorkGoalRevision,
   type WorkInputVersion,
   type WorkItem,
@@ -321,6 +322,7 @@ export async function startItem(
     const upstream =
       automatic?.key === 'handoff' ? [current] : workPrerequisites(current, data.items);
     const versions: WorkInputVersion[] = [];
+    const deliveryInputs: Pick<WorkDeliveryFile, 'path' | 'sha256'>[] = [];
     const fullInputs = new Map<number, string>();
     for (const row of upstream) {
       const review = automatic?.key === 'handoff';
@@ -339,6 +341,8 @@ export async function startItem(
         : data.results.findLast((result) => result.taskId === taskId);
       // Review and downstream work read the same files, even if the worktree changes.
       const files = (delivery?.files || outcome?.files)?.map((file) => {
+        if (delivery && executor === 'internal')
+          deliveryInputs.push({ path: file.path, sha256: file.sha256 });
         const relative = outcome?.workdir && path.relative(outcome.workdir, file.source);
         return relative && relative !== file.name
           ? executorPrompt.snapshotName(relative.split(path.sep).join('/')) + file.path
@@ -459,6 +463,7 @@ export async function startItem(
       planVersion,
       goalRevision,
       inputs: versions.length ? versions : undefined,
+      deliveryInputs: deliveryInputs.length ? deliveryInputs : undefined,
       promptHash: createHash('sha256').update(brief).digest('hex'),
       instruction: selection?.instruction,
       workflowReview: reviewDefault,

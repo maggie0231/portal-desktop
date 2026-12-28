@@ -1,6 +1,7 @@
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
+import { LocalKitAccess } from '../../shared/components/app-access';
 import { Dialog } from '../../shared/components/dialog';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
 import { FeishuDetail } from './feishu-detail';
@@ -9,6 +10,7 @@ import { WeixinAutoChannelSettingsCard } from './weixin-auto-channel';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type {
   HomeConnectorAccount,
+  HomeConnectorBeingAccess,
   HomeConnectorAPI,
   HomeConnectorCatalogItem,
   HomeConnectorDetail,
@@ -16,6 +18,7 @@ import type {
   HomeConnectorPreview,
   HomeLocalKitDetail,
 } from '../../../shared/home/api';
+import type { LocalKit } from '../../../shared/host/tools';
 import type { AppModel, ChatReauthorizationTarget } from '../../app/models/app';
 import { ConnectorSession } from '../runtime/connector-session';
 import type { SettingsDetail } from '../../shared/components/settings-surface';
@@ -27,6 +30,8 @@ import {
   isFeishuBotKit,
   isLocalKit,
   isWeixinPreview,
+  linkedLocalKit,
+  independentAccess,
   localKitDetail,
   localKitFor,
   localSourceId,
@@ -37,6 +42,7 @@ import { ConnectorCatalog, ConnectorToolbar } from './connector-catalog';
 
 type ConnectorSettingsProps = {
   model: AppModel;
+  initialRuntime?: 'local' | 'cloud';
   openBrowser: (url: string) => Promise<void>;
   onDetailChange?: (detail: SettingsDetail | null) => void;
 };
@@ -50,6 +56,7 @@ export function ConnectorSettings(props: ConnectorSettingsProps) {
 
 function ConnectorManager({
   model,
+  initialRuntime,
   openBrowser,
   onDetailChange,
   api,
@@ -91,7 +98,9 @@ function ConnectorManager({
       setQRTarget(undefined);
     },
     resources,
+    initialRuntime,
   );
+  const [expandedLocal, setExpandedLocal] = useState<string>();
   const [pendingConnection, setPendingConnection] = useState<string>();
   const [detail, setDetail] = useState<HomeConnectorDetail>();
   const [localDetail, setLocalDetail] = useState<HomeLocalKitDetail>();
@@ -132,9 +141,9 @@ function ConnectorManager({
     enablingAll,
     toolConfirmation,
     cancelToolConfirmation,
-    resetTools,
     clearTools,
     refreshAuthorizedTools,
+    refreshAccess,
     loadTools,
     toggleTool,
     enableAllTools,
@@ -251,7 +260,7 @@ function ConnectorManager({
   }, [session, poll]);
 
   const back = () => {
-    resetTools();
+    clearTools();
     navigation.current++;
     setDisconnectConfirmation(undefined);
     setQRTarget(undefined);
@@ -605,6 +614,42 @@ function ConnectorManager({
     }
   };
 
+  const toggleAccess = async (enabled: boolean) => {
+    if (
+      !activeAccount ||
+      !detail ||
+      !activeInstallationId ||
+      !beingAccess ||
+      !independentAccess(activeAccount, detail.accounts, installations) ||
+      busy ||
+      mutating.current ||
+      toolsLoading ||
+      toolBusy.size ||
+      enablingAll ||
+      toolConfirmation
+    )
+      return;
+    const request = navigation.current;
+    const version = model.homeState?.sessionVersion;
+    const current = () =>
+      request === navigation.current && version === model.homeState?.sessionVersion;
+    mutating.current = true;
+    setBusy(true);
+    setError('');
+    let saved: HomeConnectorBeingAccess | undefined;
+    try {
+      saved = await api.setBeingAccess(activeInstallationId, enabled, beingAccess.revision);
+    } catch (error) {
+      if (current()) setError(publicErrorMessage(error, t('couldntUpdateToolSettings')));
+    } finally {
+      if (current()) {
+        await refreshAccess(activeInstallationId, saved);
+        if (current()) setBusy(false);
+      }
+      mutating.current = false;
+    }
+  };
+
   const restoreConnection = async (installationId: string) => {
     const request = navigation.current;
     mutating.current = true;
@@ -690,6 +735,57 @@ function ConnectorManager({
     (localKitFor(selected, localKits) ||
       (localDetail && localKits.find((item) => item.name === localDetail.install_manifest.name)));
 
+  const localAccess = (kit: LocalKit) =>
+    model.api.kitAccess &&
+    !kit.problem && (
+      <LocalKitAccess
+        key={JSON.stringify([
+          kit.directory,
+          kit.installSource?.sha256,
+          model.snapshot?.settings.being,
+        ])}
+        kit={kit}
+        access={model.api.kitAccess}
+      />
+    );
+  // Imported Kits may not have a Home receipt. Address the actual installation directly.
+  const linked = new Set(list.catalog.map((item) => linkedLocalKit(item, localKits)));
+  const unlisted =
+    !selected &&
+    list.runtimeFilter !== 'cloud' &&
+    model.api.kitAccess &&
+    localKitsReady &&
+    !catalogLoading
+      ? localKits.filter(
+          (kit) =>
+            !linked.has(kit) &&
+            kit.name.toLocaleLowerCase().includes(list.catalogQuery.trim().toLocaleLowerCase()),
+        )
+      : [];
+  const extraLocal = unlisted.length ? (
+    <section className="connector-group">
+      <h3>{t('installedLocally')}</h3>
+      {unlisted.map((kit) => (
+        <details
+          key={kit.directory}
+          open={expandedLocal === kit.directory}
+          onToggle={(event) => {
+            if (event.currentTarget.open) setExpandedLocal(kit.directory);
+            else setExpandedLocal((current) => (current === kit.directory ? undefined : current));
+          }}
+        >
+          <summary>
+            <bdi>{kit.name}</bdi>
+          </summary>
+          <p className="field-help">
+            <bdi>{kit.directory}</bdi>
+          </p>
+          {kit.problem || (expandedLocal === kit.directory && localAccess(kit))}
+        </details>
+      ))}
+    </section>
+  ) : null;
+
   if (!authenticated && catalogLoading && !authenticating)
     return <ConnectorLoading label={t('loadingApps')} />;
   if (!authenticated)
@@ -706,6 +802,7 @@ function ConnectorManager({
             {authenticating ? t('cancelSignIn') : t('signInToHome')}
           </button>
         </div>
+        {extraLocal}
         {catalogError && (
           <p className="form-error" role="alert">
             {catalogError}
@@ -875,6 +972,12 @@ function ConnectorManager({
               detail={detail}
               autoChannel={autoChannel}
               localKit={localKit}
+              localAccess={
+                localKitsReady &&
+                localKit &&
+                localKit === linkedLocalKit(selected, localKits) &&
+                localAccess(localKit)
+              }
               localDetail={localDetail}
               localKitsReady={localKitsReady}
               localKitsError={localKitsError}
@@ -906,6 +1009,11 @@ function ConnectorManager({
               onCancel={() => void cancelAuthorization()}
               onOpenAuthorization={() => void openAuthorization()}
               beingAccess={beingAccess}
+              onToggleAccess={
+                activeAccount && independentAccess(activeAccount, detail.accounts, installations)
+                  ? toggleAccess
+                  : undefined
+              }
               onRestoreConnection={restoreConnection}
               tools={tools}
               toolsLoading={toolsLoading}
@@ -922,6 +1030,7 @@ function ConnectorManager({
       ) : (
         <ConnectorCatalog
           {...list}
+          extraLocal={extraLocal}
           pendingConnection={pendingConnection}
           onOpen={openKit}
           onConnect={connect}

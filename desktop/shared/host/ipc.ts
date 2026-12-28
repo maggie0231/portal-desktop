@@ -102,6 +102,7 @@ export interface DesktopRequests {
   'beings:town-token': Desktop['saveTownToken'];
   'beings:town-open': Desktop['openTownLink'];
 
+  'beings:kit-access': NonNullable<Desktop['kitAccess']>;
   'beings:kits': Desktop['localKits'];
   'beings:kit-delete': Desktop['deleteKit'];
   'beings:kit-import': Desktop['importKit'];

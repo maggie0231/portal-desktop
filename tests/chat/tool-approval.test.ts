@@ -47,6 +47,16 @@ it('keeps parallel approvals independent even when the user switches to full acc
   expect(await calls[0]).toBe('allow-once');
 });
 
+it('never prompts for legacy Portal requests during full access', async () => {
+  const prompt = vi.fn();
+  const approval = new ToolApproval(() => 'full-access', prompt);
+  const signal = new AbortController().signal;
+  const live = {...request,args:JSON.stringify({...JSON.parse(request.args),livePermissionMode:true})};
+  expect(await approval.request(live,signal)).toBe('allow-once');
+  await expect(approval.request(request,signal)).rejects.toThrow();
+  expect(prompt).not.toHaveBeenCalled();
+});
+
 it('rejects malformed and oversized operations without opening a prompt', async () => {
   const prompt = vi.fn(async () => true);
   const approval = new ToolApproval(() => 'supervised', prompt);

@@ -107,12 +107,8 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
     try {
       if (action === 'access') {
         if (!app.snapshot || (value !== 'supervised' && value !== 'full-access')) return;
-        const snapshot = app.api.setToolApprovalMode
-          ? await app.api.setToolApprovalMode(undefined, value).then(() => app.api.snapshot())
-          : await app.api.save({ ...app.snapshot.settings, permissionMode: value });
-        if (app.snapshot.settings.endpoint !== endpoint || snapshot.settings.endpoint !== endpoint)
-          return;
-        app.applySnapshot(snapshot);
+        if (app.snapshot.settings.endpoint !== endpoint) return;
+        await app.changePermissionMode(value);
       } else if (action === 'login') {
         await workAgentRequest(endpoint, `/${connection.id}/login`, { method: 'POST' });
         setNotice({
@@ -437,7 +433,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
                   aria-label={t('agentAccess')}
                   title={permissionChoices.find((choice) => choice.value === beingMode)?.detail}
                   value={beingMode}
-                  disabled={busy || !endpoint}
+                  disabled={busy || !endpoint || !app.api.setToolApprovalMode}
                   onChange={(event) => void update(internal, 'access', event.target.value)}
                 >
                   {permissionChoices.map((choice) => (

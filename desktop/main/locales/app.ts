@@ -17,6 +17,16 @@ export const messages = {
     zh: '后台 Portal 状态读取失败，请稍后重试。',
   },
   cancel: { en: 'Cancel', zh: '取消' },
+  confirmFullAccess: { en: 'Enable full access?', zh: '开启完全访问？' },
+  fullAccessEffects: {
+    en: 'Being and its built-in assistant can change or delete files outside the workspace, run commands and control apps without asking. Pending actions will continue if allowed by your other settings.',
+    zh: 'Being 和内置助手可运行命令、操作应用、修改或删除工作目录外的文件，无需询问。符合条件的待授权操作会自动继续。',
+  },
+  fullAccessDuration: {
+    en: 'This applies to ongoing and future tasks until you switch back to standard access.',
+    zh: '此设置对当前和后续任务生效，直到你切回标准访问。',
+  },
+  enableFullAccess: { en: 'Enable full access', zh: '开启完全访问' },
   clearCache: { en: 'Clear cache', zh: '清理缓存' },
   webCacheSize: {
     en: 'Clear about {size} MB of network cache and the code cache for the client and built-in browser?',

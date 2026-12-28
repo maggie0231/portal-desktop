@@ -69,19 +69,19 @@ it('accepts a temporary grant only on the exact trusted computer request', async
   expect(allowTurn).toHaveBeenCalledOnce();
 });
 
-it('saving full access releases only the matching computer operation when its executor follows Portal', async () => {
-  const dialogs = new ApprovalDialogs(() => {});
-  const first = dialogs.request({ ...prompt(), computer: { followsPortal: () => true } });
+it('releases current and queued Portal prompts without publishing the next card', async () => {
+  const publish = vi.fn();
+  const dialogs = new ApprovalDialogs(publish);
+  const first = dialogs.request({ ...prompt(), portal: true });
+  const queued = dialogs.request({ ...prompt(), computer: { followsPortal: () => true } });
+  const old = dialogs.request({ ...prompt(), portal: true, livePermissionMode: false });
   const id = dialogs.current()!.id;
-  const other = dialogs.request({ ...prompt(), computer: { followsPortal: () => false } });
-  dialogs.renewScope(id);
-  expect(await first).toBe(true);
-  const pending = dialogs.current()!.id;
-  dialogs.renewScope(pending);
-  expect(dialogs.current()?.scopeChanged).toBe(true);
-  expect(() => dialogs.answer(pending, true)).toThrow();
-  dialogs.answer(dialogs.current()!.id, false);
-  expect(await other).toBe(false);
+  dialogs.releasePortalRequests();
+  expect(dialogs.current()).toBeNull();
+  expect(publish.mock.calls.map(([card]) => card?.id)).toEqual([id, undefined]);
+  expect(() => dialogs.answer(id,true)).toThrow();
+  await expect(old).rejects.toThrow();
+  expect(await Promise.all([first, queued])).toEqual([true,true]);
 });
 
 it('releases pending Portal resources on full access without accepting independent adapter prompts',async()=>{

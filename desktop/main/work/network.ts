@@ -8,6 +8,7 @@ import type { PermissionMode } from '../../shared/security';
 import type { WorkModelGroup } from '../../shared/work/types';
 import {
   workRunOwner,
+  workRunRoot,
   workRunScene,
   workReviewing,
   workAttentionItems,
@@ -127,9 +128,10 @@ export class WorkNetwork {
   permissionMode: () => PermissionMode = () => 'supervised';
   authorizeDirectory?: (
     directory: string,
+    create: boolean,
     signal: AbortSignal,
     sceneId?: string,
-  ) => Promise<boolean>;
+  ) => Promise<undefined | (() => Promise<void>)>;
   confirmCommand!: (
     title: string,
     detail: string,
@@ -216,11 +218,29 @@ export class WorkNetwork {
   async approvalContext(endpoint: string, taskId: string) {
     const { items, pending } = await this.state.items.read(endpoint);
     const snapshot = await this.readTasks();
-    const root = rootTaskId(taskId, new Map(snapshot.tasks.map((row) => [row.id, row])));
+    const byId = new Map(snapshot.tasks.map((row) => [row.id, row]));
+    const root = rootTaskId(taskId, byId);
     const owner = workRunOwner(items, root) ?? workRunOwner(items, taskId);
+    // Chat can resume the current run before Work collects the new task ID.
+    const active = owner?.activeRun?.taskId;
+    let deliveryInputs;
+    if (
+      owner &&
+      owner.stage !== 'done' &&
+      owner.stage !== 'cancelled' &&
+      snapshot.endpoint === endpoint &&
+      byId.get(taskId)?.status === 'running' &&
+      (!active || rootTaskId(taskId, byId, active) === active)
+    ) {
+      const recipient = active ? workRunRoot(owner, active) : taskId;
+      deliveryInputs = owner.launches?.find(
+        (run) => run.taskId === recipient && run.status === 'started',
+      )?.recovery?.deliveryInputs;
+    }
     return {
       taskTitle: owner?.title,
-      accessTask: owner?.id ?? root,
+      accessTask: owner?.id ?? taskId,
+      deliveryInputs,
       sceneId:
         pending.findLast((run) => run.taskId === taskId)?.sceneId ??
         (owner && workRunScene(owner, taskId)),

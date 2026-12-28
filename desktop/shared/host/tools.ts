@@ -49,12 +49,19 @@ export interface LocalKit {
   problem?: string;
 }
 
+export interface KitAccess {
+  id: string;
+  revision: number;
+  enabled: boolean;
+}
+
 export interface ToolLibraryAPI {
   /** Only an explicitly approved task summary can be sent to the originating chat. */
   openSkydive?(scope: string): Promise<string | null>;
   localApps?(): Promise<LocalApp[]>;
   associateApp?(entry: { id: string; name: string }): Promise<boolean>;
   unlinkApp?(id: string): Promise<void>;
+  kitAccess?(directory: string, change?: KitAccess): Promise<KitAccess>;
   localKits(): Promise<KitLibrary>;
   deleteKit(name: string): Promise<{ deleted: boolean; name: string }>;
   importKit(): Promise<{ installed: boolean; name?: string }>;
