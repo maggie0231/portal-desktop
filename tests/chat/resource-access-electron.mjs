@@ -238,7 +238,7 @@ try {
   await portal.locator('#workspace-input').waitFor();
   assert.doesNotMatch(await portal.innerText(), /文件与搜索|每条命令执行前询问|扩展工具|访问权限/);
   assert.equal(await portal.getByRole('radio').count(), 0);
-  await page.getByRole('tab', { name: '权限管理', exact: true }).click();
+  await page.getByRole('tab', { name: '权限', exact: true }).click();
   const permissions = page.locator('#settings-panel-permissions');
   await permissions.getByText(grants[0].label, { exact: true }).waitFor();
   const locationLevel = label => permissions.getByRole('combobox', { name: '访问权限 · ' + label, exact: true });
@@ -372,13 +372,13 @@ try {
   for (const runtime of ['本地', '云端']) {
     await permissions.getByRole('button', { name: '应用 · ' + runtime }).click();
     await page.locator('#settings-panel-apps').waitFor();
-    await page.getByRole('button', { name: '返回权限管理' }).click();
+    await page.getByRole('button', { name: '返回权限' }).click();
     await permissions.waitFor();
   }
   await page.getByRole('tab', { name: 'Portal', exact: true }).click();
   await page.getByRole('button', { name: '本机配置', exact: true }).click();
   await portal.locator('#kits-input').check();
-  await page.getByRole('tab', { name: '权限管理', exact: true }).click();
+  await page.getByRole('tab', { name: '权限', exact: true }).click();
   assert.ok(await permissions.locator('#exec-input').isDisabled());
   await permissions.getByRole('button', { name: '查看未保存的配置' }).click();
   await portal.getByRole('button', { name: '放弃修改' }).click();
@@ -448,7 +448,7 @@ try {
   // Return through Settings so both the renderer and Portal see the mode change.
   await page.locator('#options-trigger').click();
   await page.locator('#client-settings-button').click();
-  await page.getByRole('tab', { name: '权限管理', exact: true }).click();
+  await page.getByRole('tab', { name: '权限', exact: true }).click();
   await permissions.getByRole('radio', { name: /^标准访问/ }).click();
   await permissions.getByRole('radio', { name: /^标准访问/, checked: true }).waitFor();
   assert.equal((await page.evaluate(() => window.beings.snapshot())).settings.permissionMode, 'supervised');

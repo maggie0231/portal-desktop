@@ -115,7 +115,7 @@ try {
       return grants;
     };
   });
-  await settings.getByRole('tab', {name: '权限管理', exact: true}).click();
+  await settings.getByRole('tab', {name: '权限', exact: true}).click();
   const grantsPanel = settings.locator('#settings-panel-permissions');
   const savedApps = grantsPanel.getByRole('heading', {name: '已保存的应用授权'});
   await savedApps.waitFor();

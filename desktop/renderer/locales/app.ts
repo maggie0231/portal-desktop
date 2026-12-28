@@ -15,7 +15,7 @@ export const messages = {
     en: 'Read and write in “{folder}”, including subfolders',
     zh: '读写「{folder}」及其子文件夹',
   },
-  permissionManagement: { en: 'Permissions', zh: '权限管理' },
+  permissionManagement: { en: 'Permissions', zh: '权限' },
   permissionKeywords: {
     en: 'Access mode Full access Standard access Files Folders Commands Tools',
     zh: '访问权限 标准访问 完全访问 授权 文件 文件夹 工作目录 命令 工具',

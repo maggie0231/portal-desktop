@@ -40,11 +40,11 @@ try {
     fixtureApp.openClientSettings();
   });
   const settings = page.locator('#client-settings-dialog');
-  await settings.getByRole('tab', { name: '权限管理', exact: true }).click();
+  await settings.getByRole('tab', { name: '权限', exact: true }).click();
   for (const runtime of ['本地', '云端']) {
     await settings.getByRole('button', { name: '应用 · ' + runtime, exact: true }).click();
     await settings.getByRole('radio', { name: runtime, checked: true, exact: true }).waitFor();
-    await settings.getByRole('button', { name: '返回权限管理', exact: true }).click();
+    await settings.getByRole('button', { name: '返回权限', exact: true }).click();
   }
   await settings.getByRole('tab', { name: '应用', exact: true }).click();
   await settings.getByRole('radio', { name: '全部', checked: true, exact: true }).waitFor();

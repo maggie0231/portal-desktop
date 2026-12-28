@@ -104,6 +104,7 @@ try {
     await page.getByRole('tab', { name: english ? 'General' : '通用', exact: true }).click();
     const select = page.getByRole('combobox', { name: english ? 'Display language' : '界面语言', exact: true });
     assert.equal(await select.inputValue(), language);
+    await page.getByRole('tab', { name: english ? 'Permissions' : '权限', exact: true }).waitFor();
     await page.screenshot({ animations: 'disabled', scale: 'css', path: 'test-results/language-desktop-' + language + '.png' });
     async function checkEnglishSettings() {
       for (const id of ['portal', 'town', 'work-agents', 'models', 'permissions', 'appearance', 'shortcuts', 'apps', 'plugins', 'general']) {
