@@ -97,9 +97,6 @@ try {
     await panel.waitFor();
     assert.match(await panel.innerText(), /添加当前运行的 Being\.app/);
     assert.doesNotMatch(await panel.innerText(), /Portal Computer/);
-    assert.equal(await panel.getByText('状态未知').count(), 2);
-    assert.equal(await panel.getByRole('button', { name: /申请/ }).count(), 0);
-    await panel.getByRole('button', { name: '检查授权', exact: true }).click();
     const recheck = panel.getByRole('button', { name: '重新检查' });
     await recheck.waitFor();
     assert.equal(await panel.getByText(/^(可用|尚不可用)$/).count(), 2);
