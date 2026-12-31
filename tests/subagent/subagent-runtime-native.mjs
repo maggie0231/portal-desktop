@@ -111,7 +111,7 @@ const readSheet=[
  "total=sum(row[0] for row in sheet.values)",
 ].join('; ');
 const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':total,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(?)',(total,)); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
-const node=`const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
+const node=`if(process.env.SERVICE_ONLY_MARKER)throw Error('INHERITED_SERVICE_ENV');const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
 const sampleText='MATCH 甲\nMATCH 乙\nend';
 let archiveReply,archiveWorkdir;
 const archiveReads=[];
@@ -670,7 +670,7 @@ async function start(mode=defaultWorkDirectoryOnly?'supervised':'full-access',si
  if(probeCommand) Object.assign(cfg.subagent,{command:probeCommand,inherit_model:false,state_dir:path.join(root,'probe-state')});
  await writeFile(configFile,stringify(cfg));
  permissionMode=mode;inheritModel=cfg.subagent.inherit_model;
- const env={...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')};
+ const env={...process.env,SERVICE_ONLY_MARKER:'fixture',...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')};
  if(probeCommand){
   delete env.HEART_PORTAL_CLIENT_FILE;
   delete env.HEART_PORTAL_PERMISSION_SUBJECT;

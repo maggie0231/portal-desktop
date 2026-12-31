@@ -93,7 +93,9 @@ it.skipIf(process.platform !== 'win32').each([
     launched = true;
     // Also cover ordinary Windows launches. The restricted case separately
     // checks the engine's shell discovery without a usable PATH.
-    return spawn(file, args, restricted ? { ...options, env: { ...options.env, PATH: workspace } } : options);
+    const env = { ...options.env, ...(restricted ? { PATH: workspace } : {}),
+      SERVICE_ONLY_MARKER: 'fixture', JAVA_HOME: workspace };
+    return spawn(file, args, { ...options, env });
   }) as typeof spawn);
   await new Promise<void>(resolve => server.once('listening', resolve));
   const connection = parseConnection(`http://127.0.0.1:${server.address().port}/${path.basename(root)}/?token=local-fixture`);
@@ -116,7 +118,10 @@ it.skipIf(process.platform !== 'win32').each([
     const status = data(await call('portal_status', {}));
     expect(status.authorization.permission_mode).toBe('FullAccess');
     expect(status.portal.build_id).toBe('sha256:' + createHash('sha256').update(await readFile(binary)).digest('hex'));
-    expect(JSON.stringify(await call('portal_exec', { command: 'echo client-cmd-ok' }))).toContain('client-cmd-ok');
+    const foreground = await call('portal_exec', {
+      command: 'if not defined SERVICE_ONLY_MARKER if defined JAVA_HOME echo client-cmd-ok',
+    });
+    expect(JSON.stringify(foreground)).toContain('client-cmd-ok');
     expect(JSON.stringify(await call('portal_exec', { shell: 'powershell', command: "Write-Output '中文命令成功'" }))).toContain('中文命令成功');
     const nestedPowerShell = await rpc('tools/call', {
       name: 'portal_exec',
@@ -138,7 +143,10 @@ it.skipIf(process.platform !== 'win32').each([
     } else {
       console.info(`[portal-tools] CP936 assertion skipped on OEM code page ${oemCodePage}`);
     }
-    const started = data(await call('portal_exec', { shell: 'powershell', command: "$line = [Console]::ReadLine(); Write-Output $line", background: true }));
+    const started = data(await call('portal_exec', {
+      shell: 'powershell', background: true,
+      command: 'if ($env:SERVICE_ONLY_MARKER -or $env:JAVA_HOME -ne (Get-Location).Path) { exit 1 }; $line = [Console]::ReadLine(); Write-Output $line',
+    }));
     expect(started.output_encoding).toBe('utf8');
     await call('portal_process', { action: 'write', session_id: started.session_id, data: 'background-stdin-ok\n' });
     await vi.waitFor(async () => {

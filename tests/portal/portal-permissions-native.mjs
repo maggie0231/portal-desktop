@@ -69,7 +69,7 @@ async function start(mode, executable = binary, runtimeDirectory) {
   await writeFile(config, `name = "permissions-fixture"\nworkspace = ${JSON.stringify(workspace)}\nkits_enabled = false\n[subagent]\nenabled = false\n[tools]\ncustom_tools_enabled = ${mode !== 'full-access'}\n[security]\npermission_mode = "full-access"\n`);
   child = spawn(executable, ['--config', config, '--connect', `http://127.0.0.1:${port}/fixture/?token=native-test`, '--permission-mode', mode],
     {windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...process.env,PATH:process.platform === 'win32' ? path.join(process.env.SystemRoot,'System32') : '/usr/bin:/bin',USERPROFILE:temporary,HOME:temporary,HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_CLIENT_FILE:registration,
-      HEART_PORTAL_RUNTIME_DIR:runtimeDirectory}});
+      HEART_PORTAL_RUNTIME_DIR:runtimeDirectory,SERVICE_ONLY_MARKER:'fixture'}});
   child.stdout.on('data', bytes => {diagnostics=(diagnostics+bytes).slice(-12000);});
   child.stderr.on('data', bytes => {diagnostics=(diagnostics+bytes).slice(-12000);});
   const deadline = Date.now()+15000;
@@ -90,6 +90,20 @@ function call(name, args) {
 }
 const ok = reply => assert(!reply.error && reply.result?.isError !== true, JSON.stringify(reply));
 const failed = reply => assert(reply.error || reply.result?.isError === true, JSON.stringify(reply));
+async function waitForOutput(session_id, expected, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  let output = '', offset = 0;
+  // A shell startup diagnostic can arrive before the actual program's output.
+  while (Date.now() < deadline) {
+    const reply = await call('portal_process',{action:'poll',session_id,offset,timeout_ms:Math.max(1,deadline-Date.now())});
+    ok(reply);
+    const chunk = JSON.parse(reply.result.content[0].text);
+    output += chunk.output;
+    offset = chunk.next_offset;
+    if (expected.test(output) || chunk.status.kind === 'exited') break;
+  }
+  assert.match(output,expected);
+}
 const shellArgs = source => ({command:source,shell:process.platform === 'win32' ? 'powershell' : 'default'});
 const chain = (...commands) => commands.join(process.platform === 'win32' ? '; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ' : ' && ');
 const quote = value => "'"+value.replaceAll("'",process.platform === 'win32' ? "''" : "'\\''")+"'";
@@ -127,7 +141,11 @@ try {
   const runtimeFile = path.join(path.dirname(binary),'portal-runtime/runtime.json');
   const beforeRuntime = await readFile(runtimeFile,'utf8');
   const pnpmResult = await call('portal_exec',shellArgs('pnpm --version'));ok(pnpmResult);
-  assert.equal(pnpmResult.result.content[0].text.trim(), JSON.parse(beforeRuntime).pnpm.version);
+  // Portal appends stderr to the text. Sandbox startup diagnostics can precede a successful pnpm run.
+  assert.equal(pnpmResult.result.exit_code, 0);
+  const [pnpmVersion, diagnosticsText] = pnpmResult.result.content[0].text.split('\n--- stderr ---\n');
+  if (diagnosticsText) console.warn(diagnosticsText);
+  assert.equal(pnpmVersion.trim(), JSON.parse(beforeRuntime).pnpm.version);
   await mkdir(path.join(workspace,'project'));
   await writeFile(path.join(workspace,'project/package.json'),JSON.stringify({scripts:{check:'node -e "console.log(1234567)"'}}));
   const projectResult = await call('portal_exec',{...shellArgs('pnpm run check'),workdir:'project'});ok(projectResult);
@@ -164,12 +182,13 @@ try {
   await writeFile(path.join(workspace,'project/check-path.cjs'), `const assert=require('node:assert/strict');
 const path=require('node:path');
 const paths=process.env.PATH.split(path.delimiter).map(entry=>path.normalize(entry));
+assert.ok(!('SERVICE_ONLY_MARKER' in process.env));
 const venv=process.platform==='win32'?'.venv/Scripts':'.venv/bin';
 assert.deepEqual(paths.slice(0,2),[path.resolve(venv),path.resolve('node_modules/.bin')]);
 assert.ok(!paths.includes(path.resolve('../node_modules/.bin')),'nested project inherited a root shim path');
 assert.match(process.execPath,/portal-runtime/);
 const python=require('node:child_process').execFileSync('python',[
-  '-c','import sys, fixture_pkg; assert sys.prefix != sys.base_prefix; assert fixture_pkg.VALUE == "LOCAL_WHEEL_OK"; print("中文", 6*7)'
+  '-c','import os, sys, fixture_pkg; assert "SERVICE_ONLY_MARKER" not in os.environ; assert sys.prefix != sys.base_prefix; assert fixture_pkg.VALUE == "LOCAL_WHEEL_OK"; print("中文", 6*7)'
 ],{encoding:'utf8'}).trim();
 assert.equal(python,'中文 42');
 console.log('PROJECT_PATH_OK');`);
@@ -188,17 +207,13 @@ console.log('PROJECT_PATH_OK');`);
   console.log('Task fixtures: Word, Excel, PowerPoint, PDF, PNG, CSV/SQLite/ZIP/UTF-8, venv, offline pip wheel and pnpm local dependency passed.');
   const started = await call('portal_exec',{...shellArgs(`node -e "console.log('BUNDLED_BACKGROUND_OK')"`),background:true});ok(started);
   const session = JSON.parse(started.result.content[0].text).session_id;
-  let log;
-  for(let i=0;i<10;i++){
-    log=await call('portal_process',{action:'poll',session_id:session,timeout_ms:3000});ok(log);
-    if(JSON.stringify(log).includes('BUNDLED_BACKGROUND_OK'))break;
-  }
-  assert.match(JSON.stringify(log),/BUNDLED_BACKGROUND_OK/);
+  await waitForOutput(session,/BUNDLED_BACKGROUND_OK/,30000);
   // Output/error states, interactive input, process-tree cleanup and repeated execution.
   const nonzero = await call('portal_exec',shellArgs('node -e "console.log(\'BEFORE_ERROR\');console.error(\'EXPECTED_STDERR\');process.exit(7)"'+(process.platform === 'win32' ? '; exit $LASTEXITCODE' : '')));failed(nonzero);
   assert.equal(nonzero.result.exit_code,7);
   assert.match(JSON.stringify(nonzero),/BEFORE_ERROR/);assert.match(JSON.stringify(nonzero),/EXPECTED_STDERR/);
-  const bounded = await call('portal_exec',{...shellArgs('node -e "process.stdout.write(\'界\'.repeat(10000))"'),max_output_bytes:257});ok(bounded);
+  // Use the default shell for exact byte counts, independent of PowerShell startup diagnostics.
+  const bounded = await call('portal_exec',{command:'node -e "process.stdout.write(\'界\'.repeat(10000))"',output_encoding:'utf8',max_output_bytes:257});ok(bounded);
   assert.equal(bounded.result.truncated,true);assert.equal(bounded.result.total_output_bytes,30000);
   assert(!bounded.result.content[0].text.includes('\ufffd'),'Truncation must retain complete UTF-8 characters');
   // Include native ACL setup in the deadline and leave the write beyond it.
@@ -208,12 +223,10 @@ console.log('PROJECT_PATH_OK');`);
   const interactiveId = JSON.parse(interactive.result.content[0].text).session_id;
   allow=false;failed(await call('portal_process',{action:'write',session_id:interactiveId,data:'must not arrive\n'}));
   allow=true;ok(await call('portal_process',{action:'write',session_id:interactiveId,data:'你好 Portal\n'}));
-  const interactiveLog = await call('portal_process',{action:'poll',session_id:interactiveId,timeout_ms:10000});ok(interactiveLog);
-  assert.match(JSON.parse(interactiveLog.result.content[0].text).output,/STDIN_OK 你好 Portal/);
+  await waitForOutput(interactiveId,/STDIN_OK 你好 Portal/);
   const cancellable = await call('portal_exec',{...shellArgs('node -e "console.log(\'CANCEL_READY\');setTimeout(()=>require(\'fs\').writeFileSync(\'outputs/cancel-leak.txt\',\'leaked\'),2500)"'),background:true});ok(cancellable);
   const cancelId = JSON.parse(cancellable.result.content[0].text).session_id;
-  const cancelReady = await call('portal_process',{action:'poll',session_id:cancelId,timeout_ms:10000});ok(cancelReady);
-  assert.match(JSON.parse(cancelReady.result.content[0].text).output,/CANCEL_READY/);
+  await waitForOutput(cancelId,/CANCEL_READY/);
   ok(await call('portal_process',{action:'kill',session_id:cancelId}));
   // Repeat simultaneous Windows launches against the same warm AppContainer profile.
   const batches = process.platform === 'win32' ? 3 : 1;
@@ -401,5 +414,5 @@ console.log('PROJECT_PATH_OK');`);
   await new Promise(resolve=>sockets.close(resolve)); await new Promise(resolve=>server.close(resolve));
   const resolved = path.resolve(temporary), prefix = path.resolve(os.tmpdir()) + path.sep;
   assert(resolved.startsWith(prefix) && path.basename(resolved).startsWith('portal-permission-native-'));
-  await rm(resolved,{recursive:true,force:true});
+  await rm(resolved,{recursive:true,force:true,maxRetries:5});
 }
