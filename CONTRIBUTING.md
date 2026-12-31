@@ -26,7 +26,7 @@ To refresh the Desktop and Web icons, collect these Figma exports in a single di
 2. Select the [Icon Library](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=312-227) and use **File → Export** at 1×. Extract into `platforms/` with the platform directories intact (10 Windows, 7 macOS, 11 iOS and 6 Android PNGs).
 3. In Dev Mode, use **Assets → Icons → Icon download settings** for the dark Mark and the light Mark inside App Icon. Export each at PNG widths 16, 18, 20, 24, 32, 36, 40, 48, 64, 96, 128, 256 and 1024 px. Extract into `black/` and `white/` respectively. Restore the previous download settings.
 
-Run `pnpm run build:icons "<directory>"` on macOS. The script packages the exported sizes without resampling. Update the favicon version in both Web entry points. Use Android legacy launcher exports with `purpose: any`. Only declare `maskable` when the designer supplies dedicated artwork that fits the [safe zone](https://www.w3.org/TR/appmanifest/#icon-masks).
+Run `pnpm run build:icons "<directory>"` on macOS. The script keeps Web and installer exports at their original sizes. It centers macOS app icons at 824/1024 of the canvas and scales the nearest Mark export to fill about 95% of the menu bar, tray and taskbar icon width. Update the favicon version in both Web entry points. Use Android legacy launcher exports with `purpose: any`. Only declare `maskable` when the designer supplies dedicated artwork that fits the [safe zone](https://www.w3.org/TR/appmanifest/#icon-masks).
 
 ### Localizing the client
 
@@ -58,7 +58,7 @@ Run `pnpm test tests/i18n.test.ts` to check for missing bundled translations, un
 2. 选中[图标库](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=312-227)，通过 **File → Export** 按 1× 导出，解压到 `platforms/` 并保留平台目录（Windows 10 张、macOS 7 张、iOS 11 张、Android 6 张 PNG）。
 3. 在 Dev Mode 选中深色 Mark 和 App Icon 内的浅色 Mark，通过 **Assets → Icons → Icon download settings** 分别按 16、18、20、24、32、36、40、48、64、96、128、256、1024 像素宽度导出 PNG，解压到 `black/` 和 `white/`。完成后恢复原下载设置。
 
-在 macOS 运行 `pnpm run build:icons "<目录>"`，脚本按原尺寸封装图标。同步更新 Web 两个入口的 favicon 版本号。Android 普通启动图标使用 `purpose: any`，仅当设计师提供符合[安全区](https://www.w3.org/TR/appmanifest/#icon-masks)要求的专用图标时才声明 `maskable`。
+在 macOS 运行 `pnpm run build:icons "<目录>"`，Web 和安装程序保留原尺寸。脚本将 macOS 应用图标居中缩至画布的 824/1024，并用最接近目标尺寸的 Mark 生成菜单栏、托盘和任务栏图标，图案占宽约 95%。同步更新 Web 两个入口的 favicon 版本号。Android 普通启动图标使用 `purpose: any`，仅当设计师提供符合[安全区](https://www.w3.org/TR/appmanifest/#icon-masks)要求的专用图标时才声明 `maskable`。
 
 ### 客户端国际化
 
@@ -101,7 +101,7 @@ Choose additional checks based on the files and behavior your change affects. Fo
 | Module boundaries / 模块边界 | `pnpm test tests/architecture.test.ts` |
 | Desktop events and Connector routes / 桌面事件与连接器路由 | `pnpm test tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs`, `node tests/connectors/feishu-tools.mjs` |
 | Lint and format / 代码和样式规范 | `pnpm run lint`, `pnpm run format:check` |
-| Web UI (Chrome) / 网页界面 | `pnpm run test:web-styles` |
+| Web UI (Chrome) / 网页界面 | `pnpm run test:web-styles` (built Web app, local Home session and chat fixtures, six themes, mobile cards and offline reload / Web 构建产物，模拟 Home 登录和对话，验证六套主题、手机卡片和离线刷新) |
 | Client and plugin types / 客户端与插件类型 | `pnpm run typecheck` |
 | Public plugin guide / 插件文档示例 | `pnpm run build:chat`, `node tests/plugins/plugins-electron.mjs --quickstart`, `node tests/plugins/plugins-electron.mjs --packaged --quickstart` |
 | Web and SDK archives / Web 和 SDK 发行包 | `pnpm run test:distribution` |
@@ -110,7 +110,7 @@ Choose additional checks based on the files and behavior your change affects. Fo
 | Portal directory changes and migration / Portal 工作目录与迁移 | `node tests/app/settings-navigation.mjs`, `pnpm test tests/app/settings.test.ts tests/subagent/subagent-apply.test.ts` |
 | Work directories and delivery files / 事项工作区和交付文件 | `pnpm run build:chat`, `node tests/work/work-electron.mjs --work-default-directory`, `node tests/work/work-electron.mjs --work-artifact-source`, `node tests/work/work-electron.mjs --work-delivery-declarations`, `node tests/work/work-electron.mjs --work-delivery-preview`, `node tests/work/work-electron.mjs --work-results`, `node tests/work/work-electron.mjs --work-file-links`, `node tests/preview/local-file-preview-electron.mjs` |
 | Work layouts / 事项布局 | `pnpm run build:chat`, `node tests/work/work-electron.mjs --work-layout`, `node tests/work/work-electron.mjs --work-task-views`, `node tests/work/work-electron.mjs --work-item-lifecycle` |
-| Tool approvals / 工具审批 | `node tests/work/work-electron.mjs --work-codex-approvals`, `pnpm run build:portal`, `node tests/portal/approval-wait-native.mjs`, `node tests/chat/approval-dialog-electron.mjs` (fresh desktop package / 最新桌面测试包) |
+| Tool approvals / 工具审批 | `node tests/work/work-electron.mjs --work-codex-approvals`, `pnpm run build:portal`, `node tests/portal/approval-wait-native.mjs`, `node tests/chat/approval-dialog-electron.mjs` (fresh desktop package / 最新桌面测试包). A locked Mac must return `screen_locked` after approval. Live window tests require an unlocked screen and Accessibility and Screen Recording permissions. Mac 锁屏时获批的窗口查询必须返回 `screen_locked`。实测窗口读取需要解锁屏幕并具备辅助功能和屏幕录制权限。 |
 | Portal tools / Portal 工具 | `pnpm run build:portal`, `node tests/portal/pi-tool-bridge.mjs` |
 | Agent runtime / 任务环境 | `pnpm run build:portal`, `pnpm test tests/kits/kit-install.test.ts`, `node tests/portal/portal-permissions-native.mjs`, `pnpm run test:subagent-runtime`. After packaging / 桌面打包后运行 `node tests/updates/packaged-runtime.mjs` |
 | Windows worker cleanup and recovery / Windows 执行器回收与恢复 | `pnpm run build:portal`, `pnpm run test:subagent-runtime --windows-restart` (included in Windows `test:all` / Windows 全量检查已覆盖) |
@@ -121,6 +121,10 @@ Choose additional checks based on the files and behavior your change affects. Fo
 Run a single Vitest file with `pnpm test <path>`. For standalone Node tests, follow the build steps and arguments in the [desktop test runner](scripts/test-all.mjs), then run `node <path.mjs>`.
 
 单个 Vitest 用例文件用 `pnpm test <路径>`。单独运行 Node 测试时，按[桌面测试流程](scripts/test-all.mjs)准备构建产物，再用 `node <路径.mjs>` 传入对应参数。
+
+On a logged-in Mac, the packaged smoke test verifies that the background Portal can still read a workspace file after the client quits. Writes require live approval and must leave no file when approval is unavailable. After building Portal, run `PORTAL_DESKTOP_NATIVE_PERMISSION_TESTS=1 pnpm test tests/portal/permissions-macos-background.test.ts` to check both launch modes without a running approval channel.
+
+在已登录的 Mac 上，打包客户端测试会验证退出客户端后，后台 Portal 仍可读取工作区文件。写入需要在线审批，审批不可用时不得创建文件。构建 Portal 后，运行 `PORTAL_DESKTOP_NATIVE_PERMISSION_TESTS=1 pnpm test tests/portal/permissions-macos-background.test.ts` 可验证两种启动权限模式下没有审批通道时的行为。
 
 ### Plugin tests / 插件测试
 

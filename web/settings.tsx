@@ -33,6 +33,7 @@ import type { TownModel } from '../desktop/renderer/town/models/town';
 const WebModelSettings = lazy(() => import('./model-settings'));
 
 export function WebSettings({
+  beingName,
   compact,
   close,
   installation,
@@ -55,6 +56,7 @@ export function WebSettings({
   selected: string;
   select(id: string): void;
   appearance: ReturnType<typeof useWebAppearance>;
+  beingName: string;
   wake?: boolean;
   wakeDisabled: boolean;
   toggleWake(): void;
@@ -98,9 +100,18 @@ export function WebSettings({
     appearance: t('appearance'),
     shortcuts: t('shortcutsShort'),
   };
-  const matches = tabs.filter((item) =>
-    item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-  );
+  const term = query.trim().toLocaleLowerCase();
+  const matches = tabs.flatMap((item) => {
+    if (item.label.toLocaleLowerCase().includes(term)) return [item];
+    if (
+      item.id === 'appearance' &&
+      [t('showReasoning'), t('showReasoningAndToolCallsReturned')].some((text) =>
+        text.toLocaleLowerCase().includes(term),
+      )
+    )
+      return [{ ...item, label: t('showReasoning') }];
+    return [];
+  });
   const [searching, setSearching] = useState(false);
   const [direction, setDirection] = useState('');
   const choose = (id: string, side = '') => {
@@ -344,11 +355,11 @@ export function WebSettings({
                       </SettingsItem>
                       <SettingsItem
                         label={t('autonomousWake')}
-                        description={t(
+                        description={
                           wake === undefined
-                            ? 'connectBeingToSyncThisSetting'
-                            : 'allowBeingToThinkAndAct',
-                        )}
+                            ? t('connectBeingToSyncThisSetting')
+                            : t('allowBeingToThinkAndAct', { name: beingName })
+                        }
                         htmlFor="web-wake"
                       >
                         <input
