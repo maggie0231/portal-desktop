@@ -105,7 +105,7 @@ When you send a local file in the main desktop chat, Heart receives its verified
 
 Desktop ships Python, Node.js, pnpm and Pi. Foreground and background Portal share one local copy per runtime version. Agents can run `python3`, `python`, `node`, `pnpm run` and `pnpm exec` directly through `portal_exec`. Project virtual environments and local commands take precedence.
 
-In full access, foreground and background commands receive a [limited environment](heart-portal/SECURITY.md#exec-sandbox). Portal keeps the tool search path, common SDK and certificate locations and plain proxy endpoints. Commands that depend on inherited API keys, SSH agent sockets, authenticated proxies or custom variables need a separate setup. Full access still gives commands the host user's file and network permissions.
+In full access, foreground and background commands receive a [limited environment](heart-portal/SECURITY.md#exec-sandbox). Portal keeps tool and certificate paths, selected build settings, Git identity, plain proxy endpoints and supported npm, pnpm and pip registry URLs without credentials. Invalid proxy bypass rules are dropped individually. Commands that depend on inherited API keys, SSH agent sockets, authenticated URLs or custom variables need a separate setup. Check the effective package source before installing private dependencies. Full access still gives commands the host user's file and network permissions.
 
 The bundled Python includes NumPy, pandas, Pillow, python-docx, python-pptx, openpyxl, XlsxWriter, lxml and pypdf for offline data, image and document tasks. For a first import of several native libraries, set `timeout_secs` to 120 on that command. See the [runtime lock](scripts/portal-runtime/lock.json) for versions.
 

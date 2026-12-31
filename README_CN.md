@@ -107,7 +107,7 @@ macOS 开启「屏幕录制」后，对话右上角会实时预览目标窗口�
 
 桌面版随包提供 Python、Node.js、pnpm 和 Pi。Portal 在首次使用时将运行时复制到用户目录，前台和后台共用。Agent 可以在 `portal_exec` 中直接运行 `python3`、`python`、`node`、`pnpm run` 和 `pnpm exec`。项目自己的虚拟环境和本地命令优先，默认沙箱执行时无需联网安装基础库。
 
-完全访问模式下，前后台命令共用[环境变量白名单](heart-portal/SECURITY.md#exec-sandbox)，保留工具搜索路径、常用 SDK 和证书路径，以及不含凭据的代理地址。依赖父进程 API 密钥、SSH 代理套接字、带认证的代理地址或自定义变量的命令需要单独配置。完全访问仍允许命令使用当前系统账号的文件和网络权限。
+完全访问模式下，前后台命令共用[环境变量白名单](heart-portal/SECURITY.md#exec-sandbox)，保留工具和证书路径、部分构建设置、Git 提交身份，以及符合规则且不含凭据的代理和 npm、pnpm、pip 软件源地址。代理绕过规则逐项过滤。依赖父进程 API 密钥、SSH 代理套接字、带认证的地址或自定义变量的命令需要单独配置。安装私有依赖前请核对实际生效的软件源。完全访问仍允许命令使用当前系统账号的文件和网络权限。
 
 内置 Python 可用 NumPy 和 pandas 分析数据，用 Pillow 处理图片，用 python-docx、python-pptx、openpyxl 和 XlsxWriter 读写办公文档，用 pypdf 处理 PDF。首次加载多种原生库时可将本次命令的 `timeout_secs` 设为 120。依赖版本见[运行时锁文件](scripts/portal-runtime/lock.json)。
 
